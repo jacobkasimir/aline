@@ -1,0 +1,4 @@
+@media (max-width: 767px) {
+  .bottom-nav a { min-width: 0; padding: 0 2px; font-size: 10.5px; }
+  .bottom-nav a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

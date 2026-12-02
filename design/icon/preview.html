@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Aline Icon-Vorschau</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 0; padding: 24px 16px; background: #fff; color: #1c1c24; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 24px 0 8px; }
+  p { margin: 0 0 12px; color: #5c5c6b; }
+  .panel { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 20px; padding: 20px; border-radius: 14px; background: #f1f1f5; }
+  .dark { background: #15151c; color: #e8e8ee; }
+  figure { margin: 0; display: grid; justify-items: center; gap: 6px; font-size: 11px; color: inherit; opacity: .85; }
+  img { display: block; image-rendering: auto; }
+  .circle { border-radius: 50%; }
+  .squircle { border-radius: 22.5%; }
+  .safe { position: relative; }
+  .safe::after { content: ''; position: absolute; inset: 10%; border-radius: 50%; outline: 1px dashed #f43f5e; }
+  .tab { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 10px 10px 0 0; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+  .dark .tab { background: #2a2a33; }
+</style>
+</head>
+<body>
+<h1>Aline – Icon-Vorschau</h1>
+<p>Erzeugt mit <code>npm run icons</code> aus <code>design/icon/aline-icon.svg</code>. Diese Seite zeigt die tatsächlichen Exportdateien.</p>
+
+<div id="root"></div>
+<script>
+  const any = { 16: '/favicon.ico', 32: '/icon.svg', 48: '/icon.svg', 64: '/icon.svg', 180: '/icons/aline-v3-192.png', 192: '/icons/aline-v3-192.png', 512: '/icons/aline-v3-512.png' };
+  const sizes = [16, 32, 48, 64, 180, 192, 512];
+  const fig = (src, s, cls = '', label = `${s} px`) => `<figure><img class="${cls}" src="${src}" width="${s}" height="${s}" alt=""><figcaption>${label}</figcaption></figure>`;
+  const section = (title, body) => `<h2>${title}</h2>${body}`;
+  const html = [];
+  for (const mode of ['', 'dark']) {
+    const name = mode ? 'Dunkler Hintergrund' : 'Heller Hintergrund';
+    html.push(section(`${name}: Standard-Icon (any) in allen Größen`, `<div class="panel ${mode}">${sizes.map((s) => fig(any[s], s)).join('')}</div>`));
+    html.push(section(`${name}: Maskierungen (maskable-Datei)`, `<div class="panel ${mode}">${[48, 64, 180, 192].map((s) => fig('/icons/aline-v3-maskable-192.png', s, 'circle', `Kreis ${s}`)).join('')}${[48, 64, 180, 192].map((s) => fig('/icons/aline-v3-maskable-512.png', s, 'squircle', `Abgerundet ${s}`)).join('')}</div>`));
+    html.push(section(`${name}: Kontexte`, `<div class="panel ${mode}"><span class="tab"><img src="/favicon.ico" width="16" height="16" alt="">Aline</span>${fig('/apple-touch-icon.png', 60, 'squircle', 'iPhone Home (60 pt)')}${fig('/icons/aline-v3-badge-96.png', 24, '', 'Badge 24')}</div>`));
+  }
+  html.push(section('Safe Area der maskable-Variante (gestrichelt: 80-%-Kreis)', `<div class="panel"><figure><div class="safe"><img src="/icons/aline-v3-maskable-512.png" width="256" height="256" alt=""></div><figcaption>maskable 512 mit Safe Area</figcaption></figure></div>`));
+  document.getElementById('root').innerHTML = html.join('');
+</script>
+</body>
+</html>

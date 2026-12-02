@@ -1,0 +1,20 @@
+node_modules
+dist
+dev-dist
+test-results
+playwright-report
+.DS_Store
+*.tsbuildinfo
+
+# Local Netlify folder
+.netlify
+# Sync server data (never commit)
+server-data
+server-data-*
+# Local tool settings and secrets (never commit)
+.claude/settings.local.json
+.env
+.env.*
+!server/.env.example
+*.sqlite
+*.sqlite-*

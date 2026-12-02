@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>Icon-Konzepte</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 24px; background: #fff; color: #1c1c24; }
+  .row { display: flex; align-items: center; gap: 20px; padding: 16px; border-radius: 12px; margin-bottom: 8px; }
+  .dark { background: #16161d; color: #eee; }
+  .label { width: 110px; font-weight: 600; }
+  img { display: block; }
+  .r { border-radius: 22.5%; }
+  .c { border-radius: 50%; }
+</style>
+</head>
+<body>
+<h1>Icon-Konzepte im Vergleich</h1>
+<div id="out"></div>
+<script>
+  const concepts = [['A Scheitel', 'a-apex.svg'], ['B Bahnen', 'b-bahnen.svg'], ['C Faltung', 'c-faltung.svg']];
+  const sizes = [16, 32, 48, 64, 180];
+  const out = document.getElementById('out');
+  for (const bg of ['', 'dark']) {
+    for (const [name, file] of concepts) {
+      const row = document.createElement('div');
+      row.className = 'row ' + bg;
+      row.innerHTML = `<div class="label">${name}</div>` + sizes.map((s) => `<img class="r" src="${file}" width="${s}" height="${s}" alt="">`).join('') + `<img class="c" src="${file}" width="64" height="64" alt="">`;
+      out.appendChild(row);
+    }
+  }
+</script>
+</body>
+</html>

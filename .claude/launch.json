@@ -1,0 +1,35 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "preview",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "preview"
+      ],
+      "port": 4173
+    },
+    {
+      "name": "dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "sync-server",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "server/src/main.ts"
+      ],
+      "port": 8787,
+      "env": {
+        "ALINE_DATA_DIR": "server-data-dev",
+        "ALINE_PUBLIC_URL": "http://localhost:8787"
+      }
+    }
+  ]
+}

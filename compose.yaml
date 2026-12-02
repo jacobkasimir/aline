@@ -1,0 +1,21 @@
+# Example deployment behind your own TLS reverse proxy. See docs/SERVER.md.
+# The container listens only on the loopback interface of the host; the proxy terminates HTTPS.
+services:
+  aline:
+    build: .
+    restart: unless-stopped
+    environment:
+      ALINE_PUBLIC_URL: https://aline.example.org   # the HTTPS address devices and Claude use
+      ALINE_TRUST_PROXY: "1"                        # one reverse proxy in front
+      ALINE_SERVER_NAME: Aline
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - aline-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  aline-data:
