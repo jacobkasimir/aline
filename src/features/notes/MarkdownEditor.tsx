@@ -1,10 +1,18 @@
 /**
  * Plain-text Markdown editor (the source is the note, as in Obsidian's source mode).
  * Typing `[[` opens a list of notes and tasks; Enter/Tab inserts the link, Esc closes.
+ * Enter continues lists and checklists (Enter on an empty item ends the list).
+ * Photos (camera, library, paste, drop) and sketches are stored as attachments and
+ * embedded as `![[bild-xyz.jpg]]`.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Bold, CheckSquare, Code, Heading2, Italic, Link2, List } from 'lucide-react';
+import { Bold, Brush, Camera, CheckSquare, Code, Heading2, ImagePlus, Italic, Link2, List } from 'lucide-react';
 import type { LinkCandidate } from './MarkdownView';
+import { applyTextEdit, attachmentRefs, listEnter, toggleChecklist, type TextEdit } from '../../domain/markdown';
+import { useToast } from '../../ui/Toast';
+import { useAttachmentUrls } from './attachmentHooks';
+import { importImageFile } from './imageProcessing';
+import { SketchDialog } from './SketchDialog';
 
 interface Props {
   value: string;
@@ -41,6 +49,92 @@ export function MarkdownEditor({ value, onChange, candidates, selfId, autoFocus 
   const ta = useRef<HTMLTextAreaElement>(null);
   const [ac, setAc] = useState<{ start: number; query: string; left: number; top: number } | null>(null);
   const [sel, setSel] = useState(0);
+  const [busy, setBusy] = useState(0);
+  const [sketchOpen, setSketchOpen] = useState(false);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const libraryInput = useRef<HTMLInputElement>(null);
+  const toast = useToast();
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  /**
+   * Applies an edit through the browser's editing command where possible, so it is part of
+   * the native undo history (⌘Z); otherwise sets the value directly.
+   */
+  const applyEdit = (edit: TextEdit, native = true) => {
+    const el = ta.current;
+    if (!el) return;
+    const expected = applyTextEdit(el.value, edit);
+    let ok = false;
+    if (native) {
+      el.focus();
+      el.setSelectionRange(edit.from, edit.to);
+      try {
+        ok = edit.insert ? document.execCommand('insertText', false, edit.insert) : edit.from === edit.to || document.execCommand('delete');
+      } catch {
+        ok = false;
+      }
+      ok = ok && el.value === expected;
+    }
+    if (!ok) onChangeRef.current(expected);
+    el.setSelectionRange(edit.selStart, edit.selEnd);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(edit.selStart, edit.selEnd);
+    });
+  };
+
+  // Android keyboards often send no usable keydown for Enter; the line break arrives as beforeinput.
+  useEffect(() => {
+    const el = ta.current;
+    if (!el) return;
+    const onBeforeInput = (e: InputEvent) => {
+      if (e.inputType !== 'insertLineBreak' && e.inputType !== 'insertParagraph') return;
+      const edit = listEnter(el.value, el.selectionStart, el.selectionEnd);
+      if (!edit) return;
+      e.preventDefault();
+      applyEdit(edit, false);
+    };
+    el.addEventListener('beforeinput', onBeforeInput);
+    return () => el.removeEventListener('beforeinput', onBeforeInput);
+  }, []);
+
+  /** Inserts `![[name]]` embeds on their own lines at the caret. */
+  const insertEmbeds = (names: string[]) => {
+    const el = ta.current;
+    if (!names.length) return;
+    if (!el) {
+      // The editor was closed while the image was processed: append instead of losing it.
+      onChangeRef.current(`${valueRef.current.replace(/\n*$/, '\n\n')}${names.map((n) => `![[${n}]]`).join('\n')}\n`);
+      return;
+    }
+    const pos = el.selectionEnd;
+    const v = el.value;
+    const before = pos > 0 && v[pos - 1] !== '\n' ? '\n' : '';
+    const after = v[pos] === '\n' ? '' : '\n';
+    const insert = `${before}${names.map((n) => `![[${n}]]`).join('\n')}${after}`;
+    const caret = pos + insert.length;
+    applyEdit({ from: pos, to: pos, insert, selStart: caret, selEnd: caret });
+  };
+
+  const addImages = async (files: File[]) => {
+    const images = files.filter((f) => f.type.startsWith('image/'));
+    if (!images.length) return;
+    setBusy((n) => n + images.length);
+    const names: string[] = [];
+    for (const f of images) {
+      try {
+        names.push((await importImageFile(f)).id);
+      } catch (e) {
+        toast((e as Error).name === 'QuotaExceededError' ? 'Der Speicher ist voll – das Bild konnte nicht gespeichert werden.' : `Bild „${f.name || 'Foto'}“: ${(e as Error).message}`, { kind: 'error' });
+      } finally {
+        setBusy((n) => n - 1);
+      }
+    }
+    insertEmbeds(names);
+  };
 
   // Grow with content.
   useLayoutEffect(() => {
@@ -115,7 +209,7 @@ export function MarkdownEditor({ value, onChange, candidates, selfId, autoFocus 
     else if (kind === 'code') wrap(selected.includes('\n') ? '```\n' : '`', selected.includes('\n') ? '\n```' : '`');
     else if (kind === 'heading') prefix('## ');
     else if (kind === 'list') prefix('- ');
-    else if (kind === 'task') prefix('- [ ] ');
+    else if (kind === 'task') return applyEdit(toggleChecklist(v, a, b));
     else if (kind === 'link') wrap('[[', ']]');
     onChange(next);
     requestAnimationFrame(() => {
@@ -136,14 +230,25 @@ export function MarkdownEditor({ value, onChange, candidates, selfId, autoFocus 
     if (mod && e.key.toLowerCase() === 'b') return (e.preventDefault(), format('bold'));
     if (mod && e.key.toLowerCase() === 'i') return (e.preventDefault(), format('italic'));
     if (mod && e.key.toLowerCase() === 'l') return (e.preventDefault(), format('task'));
+    if (e.key === 'Enter' && !e.shiftKey && !mod && !e.altKey && !e.nativeEvent.isComposing) {
+      const el = e.currentTarget;
+      const edit = listEnter(el.value, el.selectionStart, el.selectionEnd);
+      if (edit) {
+        e.preventDefault();
+        applyEdit(edit);
+      }
+    }
   };
+
+  const embedded = useMemo(() => [...new Set(attachmentRefs(value).map((r) => r.name))], [value]);
+  const thumbs = useAttachmentUrls(embedded);
 
   const tools: { k: Parameters<typeof format>[0]; label: string; icon: React.ReactNode }[] = [
     { k: 'heading', label: 'Überschrift', icon: <Heading2 size={16} /> },
     { k: 'bold', label: 'Fett (⌘B)', icon: <Bold size={16} /> },
     { k: 'italic', label: 'Kursiv (⌘I)', icon: <Italic size={16} /> },
     { k: 'list', label: 'Aufzählung', icon: <List size={16} /> },
-    { k: 'task', label: 'Aufgabe / Checkbox (⌘L)', icon: <CheckSquare size={16} /> },
+    { k: 'task', label: 'Checkliste (⌘L)', icon: <CheckSquare size={16} /> },
     { k: 'link', label: 'Link zu Notiz oder Aufgabe ([[ ]])', icon: <Link2 size={16} /> },
     { k: 'code', label: 'Code', icon: <Code size={16} /> },
   ];
@@ -152,6 +257,13 @@ export function MarkdownEditor({ value, onChange, candidates, selfId, autoFocus 
     <div className="md-editor">
       <div className="md-toolbar" role="toolbar" aria-label="Formatierung">
         {tools.map((t) => <button key={t.k} type="button" className="icon-btn icon-btn-sm" aria-label={t.label} title={t.label} onMouseDown={(e) => e.preventDefault()} onClick={() => format(t.k)}>{t.icon}</button>)}
+        <span className="md-toolbar-sep" aria-hidden />
+        <button type="button" className="icon-btn icon-btn-sm md-camera" aria-label="Foto aufnehmen" title="Foto aufnehmen" onMouseDown={(e) => e.preventDefault()} onClick={() => cameraInput.current?.click()}><Camera size={16} /></button>
+        <button type="button" className="icon-btn icon-btn-sm" aria-label="Bild einfügen" title="Bild einfügen (auch per Einfügen oder Ziehen)" onMouseDown={(e) => e.preventDefault()} onClick={() => libraryInput.current?.click()}><ImagePlus size={16} /></button>
+        <button type="button" className="icon-btn icon-btn-sm" aria-label="Skizze zeichnen" title="Skizze zeichnen" onMouseDown={(e) => e.preventDefault()} onClick={() => setSketchOpen(true)}><Brush size={16} /></button>
+        {busy > 0 && <span className="md-busy" role="status">Bild wird verarbeitet …</span>}
+        <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden tabIndex={-1} aria-hidden onChange={(e) => { void addImages([...(e.target.files ?? [])]); e.target.value = ''; }} />
+        <input ref={libraryInput} type="file" accept="image/*" multiple hidden tabIndex={-1} aria-hidden onChange={(e) => { void addImages([...(e.target.files ?? [])]); e.target.value = ''; }} />
       </div>
       <div style={{ position: 'relative' }}>
         <label htmlFor="note-body" className="sr-only">Inhalt (Markdown)</label>
@@ -171,6 +283,19 @@ export function MarkdownEditor({ value, onChange, candidates, selfId, autoFocus 
           onClick={(e) => detect(e.currentTarget)}
           onKeyUp={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) detect(e.currentTarget); }}
           onBlur={() => window.setTimeout(() => setAc(null), 150)}
+          onPaste={(e) => {
+            const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+            if (!files.length) return;
+            e.preventDefault();
+            void addImages(files);
+          }}
+          onDragOver={(e) => { if ([...e.dataTransfer.items].some((i) => i.kind === 'file')) e.preventDefault(); }}
+          onDrop={(e) => {
+            const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
+            if (!files.length) return;
+            e.preventDefault();
+            void addImages(files);
+          }}
         />
         {ac && options.length > 0 && (
           <ul id="wikilink-options" className="md-suggest" role="listbox" aria-label="Verlinken mit" style={{ left: Math.max(0, ac.left), top: ac.top }}>
@@ -183,6 +308,14 @@ export function MarkdownEditor({ value, onChange, candidates, selfId, autoFocus 
           </ul>
         )}
       </div>
+      {embedded.length > 0 && (
+        <ul className="md-attachments" aria-label="Bilder in dieser Notiz">
+          {embedded.map((n) => (
+            <li key={n}>{thumbs.get(n) ? <img src={thumbs.get(n)} alt={n} title={n} /> : <span className="md-image-missing" title={n}>{n}</span>}</li>
+          ))}
+        </ul>
+      )}
+      <SketchDialog open={sketchOpen} onClose={() => setSketchOpen(false)} onSaved={(name) => insertEmbeds([name])} />
     </div>
   );
 }

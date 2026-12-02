@@ -47,7 +47,11 @@ export function SwipeRow({ start, end, children, className = '' }: { start?: Act
       }
       if (Math.abs(dx) < DECIDE || Math.abs(dx) < Math.abs(dy) * 1.2) return;
       s.state = 'swipe';
-      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        /* not capturable (synthetic or already released pointer): moves still arrive while over the row */
+      }
     }
     let x = dx;
     if ((x > 0 && !start) || (x < 0 && !end)) x = 0;

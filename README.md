@@ -1,8 +1,8 @@
 # Aline
 
-*Ein ruhiger, geordneter Ort für deinen Alltag.*
+*Ein ruhiger, geordneter Ort für deinen Alltag.* (A calm, orderly place for your everyday life.)
 
-Aline is a local-first life-management PWA: daily dashboard, tasks and reminders, habit tracking, structured notes with fields, and manual personal finance. Everything is stored in the browser (IndexedDB) and works offline. Optionally, a small **self-hosted** server synchronises devices (e.g. Mac and phone) and offers an MCP endpoint for Claude — there is no Aline cloud, no analytics and no runtime CDN dependency. The interface language is German.
+Aline is a local-first life-management PWA: daily dashboard, tasks and reminders, habit tracking, structured notes with fields, and manual personal finance. Everything is stored in the browser (IndexedDB) and works offline. Optionally, a small **self-hosted** server synchronises devices (e.g. Mac and phone) and offers an MCP endpoint for Claude — there is no Aline cloud, no analytics and no runtime CDN dependency. **The user interface is in German**; this documentation is in English and quotes German UI labels with their English meaning in parentheses.
 
 ## Quick start
 
@@ -19,7 +19,7 @@ npm run preview      # serve the production build on http://localhost:4173 (serv
 npm run build && npm run server   # app + sync API + /mcp on http://localhost:8787
 ```
 
-The first start prints a one-time setup code. Details: [docs/SERVER.md](docs/SERVER.md) (operation, TLS, backup), [docs/SYNC.md](docs/SYNC.md) (pairing, conflict rules), [docs/MCP.md](docs/MCP.md) (Claude connection — no tools yet). Decisions: [docs/ERWEITERUNG-ENTSCHEIDUNGEN.md](docs/ERWEITERUNG-ENTSCHEIDUNGEN.md).
+The first start prints a one-time setup code. Details: [docs/SERVER.md](docs/SERVER.md) (operation, TLS, backup), [docs/SYNC.md](docs/SYNC.md) (pairing, conflict rules), [docs/MCP.md](docs/MCP.md) (Claude connection — no tools yet). Decisions: [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ### Quality checks
 
@@ -87,17 +87,17 @@ UI components read data with Dexie `useLiveQuery` (which also propagates changes
 - Skipped periods are excluded from the completion-rate denominator and shown separately.
 - Unscheduled days don't break a streak. Missed and explicitly failed scheduled periods do.
 - The current, unfinished period never breaks a streak and is shown as provisional progress.
-- Completion rate = done ÷ (done + missed + failed) over closed periods. With no closed periods it shows "Noch nicht genug Daten".
+- Completion rate = done ÷ (done + missed + failed) over closed periods. With no closed periods it shows "Noch nicht genug Daten" ("Not enough data yet").
 - "N days per week" counts days, not sessions. Weekly totals are judged when the week closes, and individual days are never marked as failures.
 
 ## Data storage, backup and recovery
 
 - All data lives in IndexedDB for this browser profile and origin. Clearing site data, switching browsers or opening Aline under a different address means the data isn't available there. Data isn't encrypted by Aline.
-- *Einstellungen → Sicherung & Daten* shows the persistent-storage status, lets you request persistent storage, and shows usage and quota where the browser reports them.
-- **Export everything (.zip):** one ZIP with every note under `Notizen/<Ordner>/<Titel>.md`, every task under `Aufgaben/<Titel>.md` (opens directly as an Obsidian vault), plus `.aline/aline-backup.json` with all data. The plain JSON backup is still available.
+- *Einstellungen → Sicherung & Daten* (Settings → Backup & data) shows the persistent-storage status, lets you request persistent storage, and shows usage and quota where the browser reports them.
+- **Export everything (.zip):** one ZIP with every note under `Notizen/<Ordner>/<Titel>.md` ("Notes/<folder>/<title>.md"), every task under `Aufgaben/<Titel>.md` ("Tasks/<title>.md"; opens directly as an Obsidian vault), plus `.aline/aline-backup.json` with all data. The plain JSON backup is still available.
 - **Import:** an Aline ZIP or JSON restores everything (full replacement, see below); an Obsidian vault ZIP or single `.md` files are *added* as notes (folders from paths, properties and links kept, known `aline-id`s skipped).
 - **JSON backup format:** a full JSON backup with format version, schema version, app version, timestamp and record counts. It includes archived records and note revisions. Aline records when it *started* the download, but it can't verify that the browser saved the file.
-- **Import:** the file is parsed, validated (structure, versions, dates, money, unique keys, references) and summarised, with an optional export of the current data offered first. The user then confirms by typing `ERSETZEN`. The restore runs as a single transaction, so if anything fails the database is unchanged. Record counts are verified afterwards. Only **full replacement** is supported. Merge import is deliberately not offered.
+- **Import:** the file is parsed, validated (structure, versions, dates, money, unique keys, references) and summarised, with an optional export of the current data offered first. The user then confirms by typing `ERSETZEN` (German for "replace"). The restore runs as a single transaction, so if anything fails the database is unchanged. Record counts are verified afterwards. Only **full replacement** is supported. Merge import is deliberately not offered.
 - **Finance CSV:** columns `date` (ISO), `type`, `title`, `category`, `amount` (positive decimal, no grouping), `currency` (ISO 4217), `payment_method`, `notes`, `recurring` (`yes`/`no`), `id`. Two formats are available: German (`;` and decimal comma) and international (`,` and decimal point). Text starting with `= + - @` or a tab is prefixed with `'` to block spreadsheet formula injection. A UTF-8 BOM is added for Excel.
 - **Notes Markdown export** is lossy. JSON backups are the complete format.
 
@@ -114,7 +114,7 @@ A local-only PWA **can't schedule OS notifications while it is closed**, and a s
 
 - **Today:** date, greeting, editable daily intention, up to 3 focus tasks (references, reorderable, with explicit overdue actions), grouped habit checklist with quick increments and timers, monthly cash-flow snapshot, upcoming items, due reminders, explainable suggestions, hide/reorder widgets, density, optional daily planning flow.
 - **Tasks:** inbox, today, upcoming, all, completed, projects, calendar month view, filters (priority, tags, text), sorting, subtasks/checklist, tags, reminders, links, recurring series (daily, weekly with weekdays, monthly, yearly, every N), project create/rename/reorder/archive/delete with an explicit move-or-delete policy, undo for deletions.
-- **Habits (Habo-style):** one card per habit with a week or month calendar; tap a day to check/clear (quantity habits: add one step), long press or right-click for the menu (clear, done, add value, in progress, missed, skip, comment); comment dots, progress rings, streak badge, optional two-day rule and habit loop (cue, routine, reward, sanction, accountability partner) with reward/sanction messages; a setting swaps tap and long press; five-week colour heatmap; groups and subgroups (create, rename, move with cycle prevention, keyboard reorder, collapse, archive, delete without losing habits), binary/quantity/duration/target tracking, decimal quantities, additional metrics with all/any completion, timer reconstructed from timestamps, explicit states (Offen, In Arbeit, Geschafft, Nicht geschafft, Übersprungen), pauses, five schedule types, day/week/month overviews, detail page with streaks, rate, calendar history editing, 30-day metric chart, observations and milestones.
+- **Habits (Habo-style):** one card per habit with a week or month calendar; tap a day to check/clear (quantity habits: add one step), long press or right-click for the menu (clear, done, add value, in progress, missed, skip, comment); comment dots, progress rings, streak badge, optional two-day rule and habit loop (cue, routine, reward, sanction, accountability partner) with reward/sanction messages; a setting swaps tap and long press; five-week colour heatmap; groups and subgroups (create, rename, move with cycle prevention, keyboard reorder, collapse, archive, delete without losing habits), binary/quantity/duration/target tracking, decimal quantities, additional metrics with all/any completion, timer reconstructed from timestamps, explicit states (Offen, In Arbeit, Geschafft, Nicht geschafft, Übersprungen — open, in progress, done, not done, skipped), pauses, five schedule types, day/week/month overviews, detail page with streaks, rate, calendar history editing, 30-day metric chart, observations and milestones.
 - **Notes:** Markdown notes with YAML properties in the Obsidian convention, `[[links]]` to notes and tasks with autocompletion, backlinks, rename-following links, read/edit modes, notes explorer always visible in the sidebar, nested folders with move/delete policies, pinned and favourite notes, tags, templates with `{{date}}`, autosave with conflict detection, revisions, reminders, `.md` export per note and a vault ZIP for all notes.
 - **Finance:** income and expenses with categories, payment method and notes; month/year/all views; search and filters; duplicate; delete with undo; per-currency totals; spending by category; trend chart; overall and category budgets with warnings, zero-budget handling and carry-over; recurring payments with confirm/skip/reschedule and optional auto-posting; subscription overview with labelled estimates; CSV export.
 - **Cross-app:** command palette (`⌘K` / `Strg+K`) with grouped, highlighted, type-filtered local search and commands; quick capture for six item types with a local German date-phrase preview; internal links and backlinks that handle missing targets; weekly review saved as an editable note; insights; privacy blur mode; light/dark themes and four accent colours; configurable mobile navigation; onboarding with optional starter templates and removable demo data (`demo-` ID prefix).
@@ -126,7 +126,7 @@ A local-only PWA **can't schedule OS notifications while it is closed**, and a s
 - MCP has no tools yet: Claude can connect, but cannot read or change any data. No Claude client was tested in this environment.
 - System notifications work only while Aline is open (see above).
 - Import supports full replacement only, not merging.
-- Note text is plain text per block. There is no inline rich formatting (bold, links inside paragraphs).
+- Notes are edited as Markdown source (with a rendered read view), not in a WYSIWYG editor.
 - No drag-and-drop. Reordering is done with explicit up/down actions, which are keyboard and screen-reader accessible.
 - Lists aren't virtualised. Search indexes the 5,000 most recent transactions. Very large datasets (tens of thousands of records) haven't been profiled.
 - Kanban view and a folder "database" view with field columns aren't implemented.
@@ -145,7 +145,7 @@ Master: `design/icon/aline-icon.svg` — the user's design (an abstract „A“ 
 - Building and running the Docker image (`Dockerfile`, `compose.yaml`).
 - The new icon on real home screens / docks and in the PWA install dialog.
 
-- Installation and offline cold start on a real Android device (Chrome) and on iOS/iPadOS (Safari → Share → Add to Home Screen).
+- Installation and offline cold start on a real Android device (Chrome) and on iOS/iPadOS (Safari → Share → Add to Home Screen; in the German UI „Zum Home-Bildschirm“).
 - Notification behaviour on each platform, including iOS home-screen web apps.
 - Behaviour under real storage pressure or quota errors, and browsers that refuse persistent storage.
 - Screen-reader passes (VoiceOver, TalkBack, NVDA) and full WCAG 2.2 AA contrast audits for every colour pairing.

@@ -1,53 +1,55 @@
-# MCP-Anschluss für Claude
+# MCP connection for Claude
 
-**Stand: Verbindung ja, fachlicher Zugriff nein.** Der Aline-Server spricht echtes MCP (offizielles SDK `@modelcontextprotocol/sdk` 1.32). Es sind **keine Tools, keine Resources und keine Prompts** registriert. Claude kann sich verbinden und anmelden, aber keine Aufgaben, Notizen, Gewohnheiten oder Finanzen lesen oder ändern.
+**Current state: connection yes, access to your data no.** The Aline server speaks real MCP (official SDK `@modelcontextprotocol/sdk` 1.32). **No tools, no resources and no prompts** are registered. Claude can connect and sign in, but cannot read or change any tasks, notes, habits or finances.
 
-## Überblick
+## Overview
 
-| Punkt | Umsetzung |
+| Item | Implementation |
 | --- | --- |
-| Endpunkt | `<ALINE_PUBLIC_URL>/mcp` |
-| Transport | Streamable HTTP (zustandslos: jede Anfrage authentifiziert sich selbst; keine Session-IDs, die Neustarts überdauern müssten). Kein veralteter HTTP+SSE-Transport. |
-| Lokal | `npm run server -- mcp-stdio` — dieselbe Serverdefinition über stdio; Protokoll auf stdout, Logs auf stderr. |
-| Fähigkeiten | `tools` (`listChanged: false`). `tools/list` liefert `[]`, jeder `tools/call` wird mit „Unknown tool“ abgelehnt. `resources`/`prompts` werden nicht angekündigt. |
-| Anmeldung | OAuth 2.1 Authorization Code + PKCE (S256), Dynamic Client Registration, Metadaten nach RFC 8414 / RFC 9728, Token-Widerruf. Protokollteile aus dem SDK, Speicherung und Zustimmung in `server/src/mcp/auth.ts`. |
-| Tokens | Access-Token 1 h, Audience/Ressource = `<origin>/mcp` (wird geprüft); Refresh-Token 30 Tage, rotierend, Wiederverwendung widerruft den Client. |
-| Trennung | MCP-Tokens öffnen nicht `/api/sync`; Geräte-Cookies (Pfad `/api`) öffnen nicht `/mcp`. |
-| Standard | MCP ist **deaktiviert**, bis es in der App eingeschaltet wird. |
+| Endpoint | `<ALINE_PUBLIC_URL>/mcp` |
+| Transport | Streamable HTTP (stateless: every request authenticates itself; no session IDs that would have to survive restarts). No deprecated HTTP+SSE transport. |
+| Local | `npm run server -- mcp-stdio` — the same server definition over stdio; protocol on stdout, logs on stderr. |
+| Capabilities | `tools` (`listChanged: false`). `tools/list` returns `[]`, every `tools/call` is rejected with "Unknown tool". `resources`/`prompts` are not advertised. |
+| Sign-in | OAuth 2.1 authorization code + PKCE (S256), Dynamic Client Registration, metadata per RFC 8414 / RFC 9728, token revocation. Protocol parts come from the SDK; storage and consent are in `server/src/mcp/auth.ts`. |
+| Tokens | Access token 1 h, audience/resource = `<origin>/mcp` (verified); refresh token 30 days, rotating, reuse revokes the client. |
+| Separation | MCP tokens do not open `/api/sync`; device cookies (path `/api`) do not open `/mcp`. |
+| Default | MCP is **disabled** until it is switched on in the app. |
 
-## Zustimmung
+## Consent
 
-Beim Verbinden öffnet Claude eine Anmeldeseite des Servers mit dem Text:
+When connecting, Claude opens a sign-in page of the server (shown to users in German) with this text:
 
 > Claude darf sich mit diesem MCP-Server verbinden. Derzeit sind keine Tools und keine Zugriffe auf persönliche App-Daten freigegeben. Werden später Tools ergänzt, wird über deren Berechtigungen gesondert entschieden.
 
-Die Seite selbst gibt nichts frei. Freigegeben wird in Aline auf einem **gekoppelten Gerät** unter **Einstellungen → Integrationen (Claude / MCP) → Offene Verbindungsanfragen**, nach Vergleich einer sechsstelligen Prüfnummer. Erst dann stellt der Server einen einmaligen Autorisierungscode (5 min) aus. Der angezeigte Client-Name stammt vom Client selbst und ist **nicht überprüft**.
+English translation: "Claude may connect to this MCP server. Currently, no tools and no access to personal app data are enabled. If tools are added later, their permissions will be decided separately."
 
-Die heutige Zustimmung umfasst nur den Scope `mcp:connect`. Spätere Tools müssen eigene Scopes bekommen; eine bestehende Freigabe gilt nicht automatisch für sie.
+The page itself approves nothing. Approval happens in Aline on a **paired device** under **Einstellungen → Integrationen (Claude / MCP) → Offene Verbindungsanfragen** (Settings → Integrations (Claude / MCP) → Open connection requests), after comparing a six-digit verification number. Only then does the server issue a one-time authorization code (5 min). The client name shown comes from the client itself and is **not verified**.
 
-## Erreichbarkeit — was wirklich geht
+Today's consent covers only the scope `mcp:connect`. Later tools must get their own scopes; an existing approval does not automatically apply to them.
 
-- Ein **lokaler** Client auf dem Mac (stdio oder `http://localhost:8787/mcp`) erreicht einen lokal laufenden Server.
-- Ein **entfernt laufender Connector** (z. B. Claude im Browser, dessen MCP-Verbindungen von Anthropics Servern ausgehen) kann `localhost` auf deinem Mac **nicht** erreichen und auch keine reine Heimnetz-Adresse.
-- Ein privates Netzwerk (z. B. Tailscale) hilft nur Clients, die selbst in diesem Netzwerk sind.
-- Ein Remote-Connector braucht eine für ihn **öffentlich erreichbare HTTPS-Adresse**. Das muss bewusst eingerichtet werden (Reverse Proxy, Domain, Firewall — siehe [SERVER.md](SERVER.md)). Aline öffnet keine Ports und startet keine Tunnel.
+## Reachability — what actually works
 
-## Clients verbinden
+- A **local** client on the Mac (stdio or `http://localhost:8787/mcp`) can reach a locally running server.
+- A **remotely running connector** (e.g. Claude in the browser, whose MCP connections originate from Anthropic's servers) can **not** reach `localhost` on your Mac, nor an address that exists only on your home network.
+- A private network (e.g. Tailscale) only helps clients that are themselves on that network.
+- A remote connector needs an **HTTPS address that is publicly reachable** for it. This must be set up deliberately (reverse proxy, domain, firewall — see [SERVER.md](SERVER.md)). Aline does not open ports and does not start tunnels.
 
-> **Prüfstand:** Getestet wurde die Protokollverbindung mit dem offiziellen MCP-SDK-Client (HTTP inkl. vollständigem OAuth-Ablauf sowie stdio) und mit dem eingebauten Selbsttest. **Kein Claude-Client wurde in dieser Umgebung getestet.** Die folgenden Schritte entsprechen dem dokumentierten Verhalten der Clients, sind aber **nicht verifiziert** und manuell zu bestätigen.
+## Connecting clients
 
-### Claude Code (nicht verifiziert)
+> **Test status:** The protocol connection was tested with the official MCP SDK client (HTTP including the full OAuth flow, as well as stdio) and with the built-in self-test. **No Claude client was tested in this environment.** The steps below match the clients' documented behavior but are **not verified** and must be confirmed manually.
+
+### Claude Code (not verified)
 
 ```bash
 claude mcp add --transport http aline https://aline.example.org/mcp
 ```
 
-Beim ersten Zugriff (z. B. `/mcp` in Claude Code) öffnet sich die Anmeldeseite im Browser; dort die Prüfnummer notieren und in Aline freigeben. Lokal (Server auf demselben Mac) funktioniert auch `http://localhost:8787/mcp`.
+On first access (e.g. `/mcp` in Claude Code), the sign-in page opens in the browser; note the verification number there and approve it in Aline. Locally (server on the same Mac), `http://localhost:8787/mcp` also works.
 
-### Claude Desktop (nicht verifiziert)
+### Claude Desktop (not verified)
 
-- Entfernt: Einstellungen → Connectors → benutzerdefinierten Connector mit der HTTPS-Adresse `…/mcp` hinzufügen (erfordert öffentliche Erreichbarkeit, siehe oben).
-- Lokal über stdio, Eintrag in `claude_desktop_config.json`:
+- Remote: Settings → Connectors → add a custom connector with the HTTPS address `…/mcp` (requires public reachability, see above).
+- Local via stdio, entry in `claude_desktop_config.json`:
 
 ```json
 {
@@ -61,48 +63,50 @@ Beim ersten Zugriff (z. B. `/mcp` in Claude Code) öffnet sich die Anmeldeseite 
 }
 ```
 
-stdio benötigt keine OAuth-Freigabe: Wer den Prozess lokal starten kann, hat ohnehin Zugriff auf das Datenverzeichnis. Auch hier gibt es keine Tools.
+(`/Pfad/zu/` is German for "/path/to/" — replace it with your own path.)
 
-### Claude im Browser / Remote-Connector (nicht verifiziert)
+stdio needs no OAuth approval: anyone who can start the process locally already has access to the data directory. There are no tools here either.
 
-Benutzerdefinierten Connector mit der öffentlichen HTTPS-Adresse `…/mcp` hinzufügen. Der Connector registriert sich per Dynamic Client Registration (seine HTTPS-Rückleitungsadresse wird akzeptiert) und öffnet die Anmeldeseite.
+### Claude in the browser / remote connector (not verified)
 
-Falls ein Client einen Server ohne Tools nicht als nutzbaren Connector anzeigt, ist das so zu erwarten; die Protokollverbindung lässt sich dann über die Diagnose in Aline nachweisen („Letzte MCP-Initialisierung durch einen Client“).
+Add a custom connector with the public HTTPS address `…/mcp`. The connector registers itself via Dynamic Client Registration (its HTTPS redirect URI is accepted) and opens the sign-in page.
 
-## Status in der App
+If a client does not show a server without tools as a usable connector, that is to be expected; the protocol connection can then be demonstrated via the diagnostics in Aline („Letzte MCP-Initialisierung durch einen Client“ — "Last MCP initialization by a client").
 
-**Einstellungen → Integrationen** unterscheidet: konfiguriert/aktiviert · Server erreichbar · Protokoll-Selbsttest (ein echter MCP-Handshake des Servers mit sich selbst über Loopback, 60-Sekunden-Token, nichts davon geht an den Browser) · letzte Initialisierung durch einen **echten** Client (mit Zeitpunkt und unbestätigtem Client-Namen). Ein Selbsttest oder Health-Check wird nie als „Claude verbunden“ angezeigt; über HTTP gibt es keinen dauerhaften Live-Status.
+## Status in the app
 
-Aktionen: Endpunkt kopieren, Erreichbarkeit prüfen, Protokoll testen, Anfragen freigeben/ablehnen, Clients widerrufen, MCP deaktivieren. Die Diagnose zeigt nur Zeit, Ereignis, Client-Angabe, Protokollversion und einen bereinigten Fehlercode — nie Inhalte oder Tokens.
+**Einstellungen → Integrationen** (Settings → Integrations) distinguishes: configured/enabled · server reachable · protocol self-test (a real MCP handshake of the server with itself over loopback, 60-second token, none of it goes to the browser) · last initialization by a **real** client (with timestamp and unverified client name). A self-test or health check is never shown as "Claude connected"; over HTTP there is no persistent live status.
 
-## Widerrufen
+Actions: copy endpoint, check reachability, test protocol, approve/reject requests, revoke clients, disable MCP. The diagnostics show only time, event, client information, protocol version and a sanitized error code — never content or tokens.
 
-- Einzelner Client: **Autorisierte Clients → Widerrufen**. Alle Tokens werden sofort ungültig.
-- Alles: MCP deaktivieren. Solange es aus ist, lehnt `/mcp` jede Anfrage ab und keine Token-Prüfung gelingt.
+## Revoking
 
-## Tools ergänzen (später)
+- Single client: **Autorisierte Clients → Widerrufen** (Authorized clients → Revoke). All its tokens become invalid immediately.
+- Everything: disable MCP. While it is off, `/mcp` rejects every request and no token check succeeds.
 
-Erweiterungsstelle: `server/src/mcp/tools/index.ts` und `server/src/mcp/tool-registry.ts`.
+## Adding tools (later)
+
+Extension points: `server/src/mcp/tools/index.ts` and `server/src/mcp/tool-registry.ts`.
 
 ```
 server/src/mcp/
-  server.ts            MCP-Serverdefinition (Capabilities, Handler) – für HTTP und stdio
-  transport.ts         Streamable HTTP (zustandslos)
-  auth.ts              OAuth-Provider (Speicherung, Zustimmung, Tokens)
-  consent.ts           Anmeldeseite
-  connection-state.ts  technisches Verbindungsprotokoll
-  tool-registry.ts     zentrale Registry (Validierung, Scope-Prüfung)
-  tools/index.ts       Registrierung – heute leer
-  configuration.ts     An/Aus, Endpunkte, Token-Laufzeiten
+  server.ts            MCP server definition (capabilities, handlers) – for HTTP and stdio
+  transport.ts         Streamable HTTP (stateless)
+  auth.ts              OAuth provider (storage, consent, tokens)
+  consent.ts           Sign-in page
+  connection-state.ts  technical connection log
+  tool-registry.ts     central registry (validation, scope check)
+  tools/index.ts       registration – empty today
+  configuration.ts     on/off, endpoints, token lifetimes
 ```
 
-Vorgehen für ein Tool:
+Procedure for a tool:
 
-1. Datei in `server/src/mcp/tools/` mit einer `ToolDefinition` (Name, Beschreibung, JSON-Schema, `requiredScopes`, `handler`).
-2. Eingaben im Handler validieren (z. B. mit `zod`, bereits als SDK-Abhängigkeit vorhanden).
-3. Eigenen Scope festlegen (z. B. `aline:tasks.read`), in `scopesSupported` aufnehmen und die Zustimmungsseite um die konkrete Freigabe erweitern. Bestehende Tokens erhalten neue Scopes nicht automatisch.
-4. Fachliche Dienste verwenden (lesen über die Entitäten des Sync-Stores bzw. einen eigenen Service), keine freien SQL-Abfragen.
-5. In `tools/index.ts` registrieren; `listChanged` bleibt `false`, solange Tools sich zur Laufzeit nicht ändern.
-6. Tests ergänzen; der bestehende Test „keine Tools“ muss bewusst angepasst werden.
+1. Create a file in `server/src/mcp/tools/` with a `ToolDefinition` (name, description, JSON schema, `requiredScopes`, `handler`).
+2. Validate inputs in the handler (e.g. with `zod`, already present as an SDK dependency).
+3. Define a dedicated scope (e.g. `aline:tasks.read`), add it to `scopesSupported` and extend the consent page with the specific approval. Existing tokens do not automatically receive new scopes.
+4. Use domain services (read via the sync store's entities or a dedicated service), no free-form SQL queries.
+5. Register it in `tools/index.ts`; `listChanged` stays `false` as long as tools do not change at runtime.
+6. Add tests; the existing "no tools" test must be adjusted deliberately.
 
-Hinweis zur Verschlüsselung: Weil der Server Inhalte im Klartext hält, können künftige Tools sie lesen — mit genau den Freigaben, die dafür eingeführt werden. Eine spätere Ende-zu-Ende-Verschlüsselung würde dies verhindern, solange es keinen ausdrücklich autorisierten Entschlüsselungsweg gibt.
+Note on encryption: because the server holds content in plain text, future tools can read it — with exactly the approvals that are introduced for them. Later end-to-end encryption would prevent this unless there is an explicitly authorized decryption path.

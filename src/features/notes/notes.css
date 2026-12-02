@@ -1,0 +1,96 @@
+/* Notes: Apple-Notes-like overview, swipe rows, gallery, images, sketches. Uses design tokens only. */
+
+/* ---- Sections ---- */
+.note-sections { display: flex; flex-direction: column; gap: var(--s2); }
+.note-section > .group-label { padding-top: var(--s2); }
+.note-section > .group-label svg { color: var(--accent); }
+.note-count { text-align: center; margin: var(--s3) 0 0; }
+@media (hover: hover) and (pointer: fine) { .note-swipe-hint { display: none; } }
+
+/* ---- List rows with swipe actions ---- */
+.note-list { list-style: none; margin: 0; padding: 0; overflow: hidden; }
+.swipe-row { position: relative; border-bottom: 1px solid var(--border); background: var(--surface); }
+.swipe-row:last-child { border-bottom: 0; }
+.swipe-bg { position: absolute; inset: 0; display: none; align-items: center; gap: var(--s2); padding: 0 var(--s5); font-weight: 600; font-size: var(--fs-small); color: var(--on-accent); }
+.swipe-bg[data-tone='accent'] { background: var(--accent); }
+.swipe-bg[data-tone='danger'] { background: var(--error); }
+.swipe-bg-end { justify-content: flex-end; }
+.swipe-row[data-swipe='start'] .swipe-bg-start, .swipe-row[data-swipe='end'] .swipe-bg-end { display: flex; }
+.swipe-bg > * { opacity: 0.7; transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease); }
+.swipe-row[data-armed] .swipe-bg > * { opacity: 1; transform: scale(1.08); }
+.swipe-content { position: relative; display: flex; align-items: center; gap: var(--s1); background: var(--surface); touch-action: pan-y; padding-right: var(--s1); }
+.swipe-content:hover { background: var(--surface-hover); }
+
+.note-row-link { display: flex; align-items: center; gap: var(--s3); flex: 1; min-width: 0; padding: 10px var(--s2) 10px var(--s4); color: inherit; text-decoration: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.note-row-link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 8px; }
+.note-row-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.note-row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-row-flag { display: inline; vertical-align: -1px; margin-right: 5px; color: var(--text-tertiary); }
+.note-row-sub { font-size: var(--fs-small); color: var(--text-secondary); line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.note-row-date { font-weight: 550; color: var(--text); margin-right: 8px; }
+.note-row-preview { color: var(--text-secondary); }
+.note-row-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--fs-xs); color: var(--text-tertiary); }
+.note-row-meta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.note-thumb { flex: none; width: 52px; height: 52px; border-radius: 8px; object-fit: cover; background: var(--surface-muted); border: 1px solid var(--border); }
+.note-thumb-missing { display: grid; place-items: center; color: var(--text-tertiary); }
+.note-row-menu { flex: none; }
+@media (hover: hover) and (pointer: fine) {
+  .note-row-menu { opacity: 0; transition: opacity var(--dur) var(--ease); }
+  .swipe-row:hover .note-row-menu, .note-row-menu:focus-within, .note-row-menu:has([aria-expanded='true']) { opacity: 1; }
+}
+
+/* ---- Gallery ---- */
+.note-gallery { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--s3); }
+.note-card { position: relative; min-width: 0; }
+.note-card-link { display: flex; flex-direction: column; gap: 4px; color: inherit; text-decoration: none; border-radius: var(--r-card); }
+.note-card-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.note-card-preview { display: block; aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; background: var(--surface); border: 1px solid var(--border); transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
+.note-card-link:hover .note-card-preview { border-color: var(--border-strong); box-shadow: var(--shadow-raised); }
+.note-card-text { display: block; height: 100%; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); padding: 10px 12px; font-size: 11.5px; line-height: 1.45; color: var(--text-secondary); overflow-wrap: anywhere; }
+.note-card-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.note-card-img.note-thumb-missing { color: var(--text-tertiary); }
+.note-card-title { font-weight: 600; font-size: var(--fs-small); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 4px 0; }
+.note-card-date { font-size: var(--fs-xs); color: var(--text-secondary); text-align: center; }
+.note-card-menu { position: absolute; top: 6px; right: 6px; background: color-mix(in srgb, var(--surface) 88%, transparent); border-radius: 8px; }
+@media (hover: hover) and (pointer: fine) {
+  .note-card-menu { opacity: 0; transition: opacity var(--dur) var(--ease); }
+  .note-card:hover .note-card-menu, .note-card-menu:focus-within, .note-card-menu:has([aria-expanded='true']) { opacity: 1; }
+}
+
+/* ---- Folder/notes explorer on phones (the sidebar explorer is hidden there) ---- */
+.notes-mobile-tree { display: none; }
+@media (max-width: 767px) {
+  .notes-mobile-tree { display: block; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
+  .notes-mobile-tree > summary { display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: 0 var(--s4); cursor: pointer; font-weight: 600; font-size: var(--fs-small); color: var(--text-secondary); list-style: none; }
+  .notes-mobile-tree > summary::-webkit-details-marker { display: none; }
+  .notes-mobile-tree > summary::before { content: ''; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--dur) var(--ease); }
+  .notes-mobile-tree[open] > summary::before { transform: rotate(45deg); }
+  .notes-mobile-tree .notes-tree { margin: 0; padding: 0 var(--s2) var(--s2); }
+  .notes-mobile-tree .notes-tree > .tree-list { max-height: 50vh; }
+  .notes-mobile-tree .tree-head { display: none; }
+  .notes-mobile-tree .tree-item { min-height: 40px; font-size: var(--fs-body); }
+  .note-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+  .note-row-link { padding-left: var(--s3); }
+}
+
+/* ---- Editor: toolbar extras, image strip ---- */
+.md-toolbar-sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--border); }
+.md-busy { align-self: center; font-size: var(--fs-xs); color: var(--text-secondary); margin-left: 6px; }
+@media (hover: hover) and (pointer: fine) { .md-camera { display: none; } }
+.md-attachments { list-style: none; margin: var(--s2) 0 0; padding: 0; display: flex; gap: var(--s2); overflow-x: auto; }
+.md-attachments li { flex: none; }
+.md-attachments img { display: block; height: 64px; width: auto; max-width: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+
+/* ---- Read view: images ---- */
+.md-view img.md-image { display: block; max-width: 100%; height: auto; border-radius: 10px; margin: 0.4em 0; cursor: zoom-in; }
+.md-view img.md-image:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.md-image-missing { display: inline-flex; align-items: center; padding: 6px 10px; border: 1px dashed var(--border-strong); border-radius: 8px; font-size: var(--fs-small); color: var(--text-secondary); background: var(--surface-muted); }
+.note-image-full { display: block; max-width: 100%; max-height: 75vh; margin: 0 auto; border-radius: 8px; }
+
+/* ---- Sketch ---- */
+.sketch-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-bottom: var(--s3); }
+.sketch-swatches { display: flex; gap: 6px; }
+.sketch-swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--border-strong); cursor: pointer; padding: 0; }
+.sketch-swatch[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--accent); }
+.sketch-swatch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sketch-canvas { display: block; width: 100%; height: min(56vh, 520px); border: 1px solid var(--border); border-radius: 10px; background: #fff; touch-action: none; cursor: crosshair; }

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Archive, Download, FileStack, History, Pin, Star, Trash2 } from 'lucide-react';
+import { Archive, ArrowDownWideNarrow, Download, FileStack, History, ListChecks, Pin, Share, Star, Trash2 } from 'lucide-react';
 import { db } from '../../db/db';
 import type { Note, NoteProperties } from '../../db/types';
-import { cascadeRename, deleteNote, refreshLinksForTitle, restoreRevision, saveAsTemplate, saveNote, updateNoteMeta } from '../../db/services/notes';
+import { cascadeRename, deleteNote, refreshLinksForTitle, restoreDeletedNote, restoreRevision, saveAsTemplate, saveNote, updateNoteMeta } from '../../db/services/notes';
 import { noteToMarkdownFile } from '../../db/services/vault';
-import { toggleTaskCheckbox, safeFileName } from '../../domain/markdown';
+import { moveCheckedToBottom, setAllTasks, taskCheckboxOffsets, toggleTaskCheckbox, safeFileName } from '../../domain/markdown';
 import { useSettings } from '../../app/context';
 import { markDirty, registerFlusher } from '../../app/pendingSaves';
 import { Callout, EmptyState, Loading, SaveIndicator, Segmented } from '../../ui/Basics';
@@ -23,6 +23,8 @@ import { RemindersInline } from '../shared/RemindersInline';
 import { MarkdownEditor } from './MarkdownEditor';
 import { MarkdownView, useLinkTargets } from './MarkdownView';
 import { PropertiesEditor } from './PropertiesEditor';
+import { SHARE_MESSAGES, shareNote } from './share';
+import './notes.css';
 
 type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'conflict';
 type Mode = 'edit' | 'read';
@@ -163,6 +165,21 @@ function Editor({ initial }: { initial: Note }) {
 
   const path = folderPath(folders, meta.folderId);
 
+  const share = async () => {
+    const msg = SHARE_MESSAGES[await shareNote(latest.current)];
+    if (msg) toast(msg);
+  };
+
+  /** Body-wide checklist actions (Apple Notes: "Erledigte nach unten", "Alle abhaken"). */
+  const rewriteBody = (fn: (body: string) => string, done: string, unchanged: string) => {
+    const body = fn(latest.current.body);
+    if (body === latest.current.body) return toast(unchanged);
+    const before = latest.current.body;
+    change({ ...latest.current, body });
+    toast(done, { undo: () => change({ ...latest.current, body: before }) });
+  };
+  const tasks = taskCheckboxOffsets(doc.body);
+
   const exportMd = async () => {
     const file = noteToMarkdownFile({ ...meta, ...latest.current });
     downloadFile(`${safeFileName(latest.current.title)}.md`, file, 'text/markdown');
@@ -178,11 +195,20 @@ function Editor({ initial }: { initial: Note }) {
         <SaveIndicator state={state} />
         <Segmented label="Ansicht" value={mode} onChange={setMode} options={[{ value: 'edit', label: 'Bearbeiten' }, { value: 'read', label: 'Lesen' }]} />
         <button type="button" className="icon-btn" aria-pressed={meta.pinned} aria-label={meta.pinned ? 'Nicht mehr anheften' : 'Anheften'} onClick={() => updateNoteMeta(meta.id, { pinned: !meta.pinned })}><Pin size={17} fill={meta.pinned ? 'currentColor' : 'none'} /></button>
+        <button type="button" className="icon-btn" aria-label="Teilen" title="Teilen" onClick={() => void share()}><Share size={17} /></button>
         <button type="button" className="icon-btn" aria-pressed={meta.favorite} aria-label={meta.favorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten'} onClick={() => updateNoteMeta(meta.id, { favorite: !meta.favorite })}><Star size={17} fill={meta.favorite ? 'currentColor' : 'none'} /></button>
         <Menu label="Notizaktionen" items={[
           { label: showProps ? 'Eigenschaften ausblenden' : 'Eigenschaften anzeigen', onSelect: () => setShowProps((x) => !x) },
           { label: 'Als Vorlage speichern …', icon: <FileStack size={15} />, onSelect: () => setTemplateName(doc.title || 'Vorlage') },
+          { label: 'Teilen …', icon: <Share size={15} />, onSelect: () => void share() },
           { label: 'Als .md-Datei exportieren', icon: <Download size={15} />, onSelect: exportMd },
+          ...(tasks.length ? [
+            { heading: 'Checklisten' },
+            { label: 'Erledigte nach unten', icon: <ArrowDownWideNarrow size={15} />, disabled: !tasks.some((x) => x.checked), onSelect: () => rewriteBody(moveCheckedToBottom, 'Erledigte Einträge nach unten verschoben', 'Die erledigten Einträge stehen schon unten.') },
+            { label: 'Alle abhaken', icon: <ListChecks size={15} />, disabled: tasks.every((x) => x.checked), onSelect: () => rewriteBody((b) => setAllTasks(b, true), 'Alle Einträge abgehakt', 'Alle Einträge sind schon abgehakt.') },
+            { label: 'Alle Häkchen entfernen', disabled: !tasks.some((x) => x.checked), onSelect: () => rewriteBody((b) => setAllTasks(b, false), 'Alle Häkchen entfernt', 'Es ist nichts abgehakt.') },
+            { separator: true as const },
+          ] : []),
           { label: 'Frühere Versionen …', icon: <History size={15} />, onSelect: () => setHistoryOpen(true) },
           { heading: 'Ordner' },
           { label: 'Ohne Ordner', disabled: meta.folderId === null, onSelect: () => updateNoteMeta(meta.id, { folderId: null }) },
@@ -190,13 +216,13 @@ function Editor({ initial }: { initial: Note }) {
           { separator: true },
           { label: meta.archived ? t.common.unarchive : t.common.archive, icon: <Archive size={15} />, onSelect: () => updateNoteMeta(meta.id, { archived: !meta.archived }) },
           { label: t.common.delete, icon: <Trash2 size={15} />, danger: true, onSelect: async () => {
-            if (!(await confirm({ title: 'Notiz löschen?', body: 'Die Notiz und ihre gespeicherten Versionen werden gelöscht. Links auf sie bleiben als „nicht vorhanden“ stehen.', confirmLabel: 'Löschen', danger: true }))) return;
+            if (!(await confirm({ title: 'Notiz löschen?', body: 'Die Notiz, ihre gespeicherten Versionen und Bilder, die nur sie verwendet, werden gelöscht. Links auf sie bleiben als „nicht vorhanden“ stehen.', confirmLabel: 'Löschen', danger: true }))) return;
             dirty.current = false;
             markDirty(token.current, false);
             window.clearTimeout(timer.current);
             const old = await deleteNote(meta.id);
             navigate('/notes');
-            if (old) toast('Notiz gelöscht', { undo: () => db.notes.put(old).then(() => undefined) });
+            if (old) toast('Notiz gelöscht', { undo: () => restoreDeletedNote(old) });
           } },
         ]} />
       </div>

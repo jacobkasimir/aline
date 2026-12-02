@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Archive, ChevronDown, ChevronRight, FileStack, Folder, FolderPlus, NotebookText, Pin, Plus, Star } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, FileStack, Folder, FolderPlus, LayoutGrid, List, NotebookText, Pin, Plus, Star } from 'lucide-react';
 import { db } from '../../db/db';
 import { NONE } from '../../ui/empty';
 import type { NoteFolder } from '../../db/types';
+import { pruneOrphanAttachments } from '../../db/services/attachments';
 import { countFolderContents, createFolder, createNote, createNoteFromTemplate, deleteFolder, deleteTemplate, descendantFolderIds, moveFolder, updateFolder, updateTemplate } from '../../db/services/notes';
 import { reorderSibling, wouldCycle } from '../../db/services/habits';
 import { markdownPlainText } from '../../domain/markdown';
@@ -17,6 +18,13 @@ import { useToast } from '../../ui/Toast';
 import { t } from '../../i18n/de';
 import { folderPath } from './folders';
 import { childrenOf } from '../habits/groups';
+import { groupNotes, storeNotesView, storedNotesView, type NotesView } from './noteList';
+import { NoteCard, NoteRow, useNoteActions } from './NoteListItems';
+import { NotesTree } from './NotesTree';
+import './notes.css';
+
+/** Unreferenced attachments are cleaned up once per app start (they may stem from deletions on other devices). */
+let pruned = false;
 
 export default function NotesPage() {
   const s = useSettings();
@@ -32,6 +40,17 @@ export default function NotesPage() {
   const [moving, setMoving] = useState<NoteFolder | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [view, setViewState] = useState<NotesView>(storedNotesView);
+  const setView = (v: NotesView) => {
+    setViewState(v);
+    storeNotesView(v);
+  };
+  const actions = useNoteActions();
+  useEffect(() => {
+    if (pruned) return;
+    pruned = true;
+    void pruneOrphanAttachments().catch(() => { /* best effort */ });
+  }, []);
 
   const notes = useLiveQuery(() => db.notes.orderBy('updatedAt').reverse().toArray(), []);
   const folders = useLiveQuery(() => db.noteFolders.toArray(), []) ?? NONE;
@@ -56,6 +75,8 @@ export default function NotesPage() {
     return true;
   }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
   }, [notes, filter, folderSel, folders, q, showArchived]);
+  // Recomputed with the list; "Heute"/"Gestern" only shift at midnight, which a re-render picks up.
+  const sections = useMemo(() => groupNotes(list, new Date(), s.locale), [list, s.locale]);
 
   const newNote = async (templateId?: string) => {
     const n = templateId ? await createNoteFromTemplate(templateId, folderSel) : await createNote({ folderId: folderSel });
@@ -109,6 +130,7 @@ export default function NotesPage() {
     );
   };
 
+  const nowDate = new Date();
   const path = folderPath(folders, folderSel);
   const currentFolder = folders.find((f) => f.id === folderSel);
 
@@ -136,6 +158,10 @@ export default function NotesPage() {
             </select>
             <button type="button" className="icon-btn" aria-label="Neuer Ordner" onClick={() => setCreatingFolder({ parent: folderSel })}><FolderPlus size={18} /></button>
           </div>
+          <details className="notes-mobile-tree">
+            <summary>Ordner &amp; Notizen</summary>
+            <NotesTree />
+          </details>
           <button type="button" className="btn btn-sm btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setShowArchived((x) => !x)}><Archive size={14} /> {showArchived ? 'Aktive zeigen' : 'Archiv'}</button>
         </aside>
         <section style={{ minWidth: 0 }} className="stack">
@@ -146,26 +172,33 @@ export default function NotesPage() {
               <button type="button" aria-pressed={filter === 'pinned'} onClick={() => set('filter', 'pinned')}><Pin size={13} style={{ display: 'inline', verticalAlign: '-2px' }} /> Angeheftet</button>
               <button type="button" aria-pressed={filter === 'favorites'} onClick={() => set('filter', 'favorites')}><Star size={13} style={{ display: 'inline', verticalAlign: '-2px' }} /> Favoriten</button>
             </div>
+            <div className="segmented" role="group" aria-label="Darstellung">
+              <button type="button" aria-pressed={view === 'list'} aria-label="Liste" title="Liste" onClick={() => setView('list')}><List size={15} /></button>
+              <button type="button" aria-pressed={view === 'gallery'} aria-label="Galerie" title="Galerie" onClick={() => setView('gallery')}><LayoutGrid size={15} /></button>
+            </div>
           </div>
           {notes === undefined ? null : list.length === 0 ? (
             <div className="card"><EmptyState icon={<NotebookText size={20} />} title={q || filter !== 'all' ? 'Keine passenden Notizen' : showArchived ? 'Keine archivierten Notizen' : 'Noch keine Notizen hier'} action={!showArchived ? <button className="btn" onClick={() => newNote()}><Plus size={16} /> Notiz anlegen</button> : undefined}>
               {!q && !showArchived && 'Notizen verbinden freien Text mit strukturierten Feldern — etwa Status, Deadline und Budget eines Projekts.'}
             </EmptyState></div>
           ) : (
-            <ul className="list card card-flush">
-              {list.map((n) => {
-                const fp = folderPath(folders, n.folderId);
-                const preview = markdownPlainText(n.body).slice(0, 140);
-                return (
-                  <li key={n.id} className="list-row clickable">
-                    <Link to={`/notes/${n.id}`} className="row-button" style={{ color: 'inherit', textDecoration: 'none' }}>
-                      <span className="row-title">{n.pinned && <Pin size={12} style={{ display: 'inline', marginRight: 4 }} aria-label="Angeheftet" />}{n.favorite && <Star size={12} style={{ display: 'inline', marginRight: 4 }} aria-label="Favorit" />}{n.title || 'Ohne Titel'}</span>
-                      <span className="row-meta"><span>{new Intl.DateTimeFormat(s.locale, { dateStyle: 'medium' }).format(n.updatedAt)}</span>{fp.length > 0 && !folderSel && <span>{fp.map((f) => f.name).join(' › ')}</span>}{n.tags.map((tag) => <span key={tag}>#{tag}</span>)}{preview && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>{preview}</span>}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="note-sections">
+              {sections.map((sec) => (
+                <section key={sec.key} className="note-section" aria-labelledby={`ns-${sec.key}`}>
+                  <h2 id={`ns-${sec.key}`} className="group-label">{sec.key === 'pinned' && <Pin size={12} aria-hidden />}{sec.label}</h2>
+                  {view === 'gallery' ? (
+                    <ul className="note-gallery">
+                      {sec.notes.map((n) => <NoteCard key={n.id} note={n} folders={folders} showFolder={!folderSel} now={nowDate} locale={s.locale} actions={actions} />)}
+                    </ul>
+                  ) : (
+                    <ul className="note-list card card-flush">
+                      {sec.notes.map((n) => <NoteRow key={n.id} note={n} folders={folders} showFolder={!folderSel} now={nowDate} locale={s.locale} actions={actions} />)}
+                    </ul>
+                  )}
+                </section>
+              ))}
+              <p className="small muted note-count">{list.length === 1 ? '1 Notiz' : `${list.length} Notizen`}<span className="note-swipe-hint"> · Wischen: links löschen, rechts anheften</span></p>
+            </div>
           )}
         </section>
       </div>

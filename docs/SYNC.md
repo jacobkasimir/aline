@@ -1,112 +1,116 @@
-# Synchronisierung
+# Synchronization
 
-Jedes Gerät speichert alles lokal (IndexedDB) und bleibt offline voll nutzbar. Ein optionaler, selbst betriebener Server ([SERVER.md](SERVER.md)) gleicht die Geräte ab.
+Every device stores everything locally (IndexedDB) and stays fully usable offline. An optional, self-hosted server ([SERVER.md](SERVER.md)) reconciles the devices.
 
-## Einrichtung
+Note: the app UI is in German. UI labels are quoted in German below, with the English meaning in parentheses the first time they appear.
 
-### 1. Nur lokal (Standard)
+## Setup
 
-Nichts tun. Ohne Server verhält sich Aline wie bisher. Die Seite **Einstellungen → Synchronisierung & Geräte** zeigt dann „Nur lokal“ und erklärt, dass unter dieser Adresse kein Server läuft.
+### 1. Local only (default)
 
-### 2. Sync-Server auf dem Mac und erstes Gerät
+Do nothing. Without a server, Aline behaves as before. The page **Einstellungen → Synchronisierung & Geräte** (Settings → Synchronization & devices) then shows „Nur lokal“ (local only) and explains that no server is running at this address.
 
-1. Server starten (siehe [SERVER.md](SERVER.md)) und Aline **unter der Server-Adresse** öffnen.
-2. **Wichtig — bestehende Daten:** IndexedDB gehört zu genau einer Adresse. Hast du Aline bisher z. B. unter `http://localhost:4173` genutzt, sind die Daten unter der Server-Adresse nicht vorhanden. Dann zuerst dort **Sicherung exportieren** und hier unter **Sicherung & Daten** importieren. Eine leere App ist kein Datenverlust.
-3. **Einstellungen → Synchronisierung & Geräte**: Gerätename und den Einrichtungscode aus der Serverkonsole eingeben.
-4. Erster Abgleich: Ist der Server leer, werden alle Daten des Geräts mit unveränderten IDs hochgeladen.
+### 2. Sync server on the Mac and first device
 
-### 3. Smartphone koppeln
+1. Start the server (see [SERVER.md](SERVER.md)) and open Aline **at the server address**.
+2. **Important — existing data:** IndexedDB belongs to exactly one address. If you have used Aline at, say, `http://localhost:4173` so far, that data is not present at the server address. In that case, first use **Sicherung exportieren** (export backup) there and import it here under **Sicherung & Daten** (Backup & data). An empty app is not data loss.
+3. **Einstellungen → Synchronisierung & Geräte**: enter a device name and the setup code from the server console.
+4. First reconciliation: if the server is empty, all of the device's data is uploaded with unchanged IDs.
 
-1. Auf dem Mac: **Synchronisierung & Geräte → Gerät hinzufügen**. Es erscheinen ein QR-Code und ein Kopplungscode (10 Minuten gültig, einmalig).
-2. Auf dem Smartphone den QR-Code scannen. Er öffnet Aline unter der Server-Adresse; der Code steht nur im URL-Fragment und wird sofort aus der Adresszeile entfernt. Alternativ Aline unter der Server-Adresse öffnen und den Code eintippen.
-3. Gerätenamen prüfen, **Koppeln** tippen. Beide Geräte zeigen eine sechsstellige Prüfnummer.
-4. Auf dem Mac prüfen, ob die Nummern übereinstimmen, und **Ja, Gerät freigeben** wählen.
-5. Das Smartphone erhält eigene, widerrufbare Zugangsdaten (ein HttpOnly-Cookie) und übernimmt die Serverdaten.
-6. Optional: Aline auf dem Smartphone zum Home-Bildschirm hinzufügen (Safari → Teilen → Zum Home-Bildschirm).
+### 3. Pair a smartphone
 
-### 4. Dauerhaft gehosteter Server
+1. On the Mac: **Synchronisierung & Geräte → Gerät hinzufügen** (Add device). A QR code and a pairing code appear (valid for 10 minutes, single use).
+2. On the smartphone, scan the QR code. It opens Aline at the server address; the code is only in the URL fragment and is removed from the address bar immediately. Alternatively, open Aline at the server address and type in the code.
+3. Check the device name and tap **Koppeln** (Pair). Both devices show a six-digit verification number.
+4. On the Mac, check that the numbers match and choose **Ja, Gerät freigeben** (Yes, approve device).
+5. The smartphone receives its own revocable credentials (an HttpOnly cookie) and takes over the server data.
+6. Optional: add Aline to the smartphone's home screen (Safari → Share → Zum Home-Bildschirm, i.e. "Add to Home Screen").
 
-Wie 2./3., nur mit der festen HTTPS-Adresse des Servers (NAS, VPS …). Beide Geräte synchronisieren, sobald sie den Server erreichen.
+### 4. Permanently hosted server
 
-## Wann synchronisiert wird
+Same as 2./3., but with the server's fixed HTTPS address (NAS, VPS, …). Both devices synchronize whenever they can reach the server.
 
-Beim Start, kurz nach jeder lokalen Änderung, bei wiederhergestellter Verbindung, beim Zurückkehren in die App, alle 60 s während die App sichtbar ist, und über **Jetzt synchronisieren**. Hintergrund-Synchronisierung bei geschlossener App gibt es nicht (iOS bietet dafür keine verlässliche Möglichkeit).
+## When synchronization happens
 
-## Statusanzeige
+At startup, shortly after every local change, when the connection is restored, when returning to the app, every 60 s while the app is visible, and via **Jetzt synchronisieren** (Sync now). There is no background synchronization while the app is closed (iOS offers no reliable way to do this).
 
-| Status | Bedeutung |
+## Status indicator
+
+| Status | Meaning |
 | --- | --- |
-| Nur lokal | Synchronisierung nicht eingerichtet. |
-| Noch nicht eingerichtet | Verbunden, erster Abgleich steht aus. |
-| Synchronisierung läuft | Ein Abgleich läuft gerade. |
-| Aktuell | Letzter Abgleich erfolgreich, nichts ausstehend. Wird **nur** nach einem tatsächlich erfolgreichen Abgleich angezeigt. |
-| Änderungen warten | Lokal gespeichert, noch nicht übertragen. |
-| Offline / Server nicht erreichbar | Keine Verbindung; Änderungen bleiben gespeichert und werden später übertragen. |
-| Konflikte vorhanden | Entscheidung nötig (siehe unten). |
-| Anmeldung erforderlich / Gerät wurde widerrufen | Kein Serverzugang mehr; lokale Daten unverändert. Neu koppeln. |
-| Inkompatible Version | App und Server sprechen verschiedene Protokollversionen. Beide aktualisieren. |
+| Nur lokal (Local only) | Synchronization is not set up. |
+| Noch nicht eingerichtet (Not set up yet) | Connected; first reconciliation is pending. |
+| Synchronisierung läuft (Syncing) | A reconciliation is in progress. |
+| Aktuell (Up to date) | Last reconciliation succeeded, nothing pending. Shown **only** after a reconciliation that actually succeeded. |
+| Änderungen warten (Changes waiting) | Saved locally, not yet transmitted. |
+| Offline / Server nicht erreichbar (Offline / server unreachable) | No connection; changes stay saved and are transmitted later. |
+| Konflikte vorhanden (Conflicts present) | A decision is needed (see below). |
+| Anmeldung erforderlich / Gerät wurde widerrufen (Sign-in required / device was revoked) | No server access anymore; local data unchanged. Pair again. |
+| Inkompatible Version (Incompatible version) | App and server speak different protocol versions. Update both. |
 
-## Was synchronisiert wird
+## What is synchronized
 
-Synchronisiert: Aufgaben (inkl. Checklisten), Projekte, Aufgabenserien und ihre Vorkommen, Erinnerungen (fachlicher Zustand: erledigt, verschoben), Gewohnheiten mit Gruppen, Messwerten, Verlauf und Pausen, Notizen mit Feldern, Ordner, Vorlagen, Verknüpfungen, Buchungen, Kategorien, Budgets, wiederkehrende und geplante Zahlungen, Tagesplanung sowie benutzerweite Einstellungen.
+Synchronized: tasks (including checklists), projects, task series and their occurrences, reminders (business state: done, snoozed), habits with groups, measurements, history and pauses, notes with fields, folders, templates, links, transactions, categories, budgets, recurring and planned payments, day planning, and user-wide settings.
 
-Nur auf dem jeweiligen Gerät: Benachrichtigungs-Berechtigung und -Zustellung (`notifiedAt`), Sicherungszeitpunkt und -erinnerung, Onboarding-Status, eingeklappte Gruppen/Ordner, lokaler Notiz-Verlauf (Revisionen), Geräte-ID, Sitzung, Warteschlange, Diagnose.
+Only on the respective device: notification permission and delivery (`notifiedAt`), backup timestamp and reminder, onboarding status, collapsed groups/folders, local note history (revisions), **note attachments (photos and sketches)**, device ID, session, queue, diagnostics.
 
-Eine Erinnerung, die auf dem Handy als **erledigt** markiert wird, ist auch auf dem Mac erledigt. Dass das Handy bereits eine **Benachrichtigung gezeigt** hat, bleibt dagegen Handy-Sache — der Mac zeigt seine eigene.
+Note attachments live in the local IndexedDB table `noteAttachments` (schema v5), which is deliberately not in `SYNC_TABLES`. The note text with its `![[bild-xyz.jpg]]` embed is synchronized, but the image itself is not: another device shows a placeholder „Bild nicht auf diesem Gerät“. Attachments are included in JSON backups (base64) and in the vault ZIP export (`Anhänge/`), so they can be moved to another device by export/import while sync is off.
 
-## Wie Datenintegrität gesichert wird
+A reminder marked **done** on the phone is also done on the Mac. The fact that the phone has already **shown a notification**, however, stays the phone's own business — the Mac shows its own.
 
-- **Lokal zuerst, atomar vorgemerkt:** Jede Änderung wird in derselben IndexedDB-Transaktion gespeichert und als Operation in die Warteschlange geschrieben (Dexie-Middleware). Es gibt keinen Zustand „gespeichert, aber nie vorgemerkt“. Die Oberfläche wartet nie auf den Server.
-- **Operationen** tragen eine eindeutige ID, Gerät, Entität, Art, geänderte Felder mit ihrem vorherigen Wert, die zuletzt gesehene Serverrevision und die Protokollversion. Client-Zeitstempel dienen nur der Diagnose.
-- **Idempotenz:** Der Server merkt sich verarbeitete Operations-IDs in derselben Transaktion wie die Änderung. Geht die Antwort verloren, wird dieselbe Operation erneut gesendet und nur einmal wirksam (keine doppelten Buchungen, keine doppelt gezählten Werte, keine Notiz-Duplikate).
-- **Reihenfolge:** Der Server vergibt fortlaufende Revisionen. Geräte holen „alles nach Revision X“ in Seiten und speichern Daten und Fortschritt atomisch. Abbrüche werden mit exponentiellem Backoff und Zufallsanteil wiederholt; nur ein Tab synchronisiert gleichzeitig (Web Locks).
-- **Kein Überschreiben ausstehender Änderungen:** Kommt beim Abholen ein älterer Serverstand an, werden die noch ausstehenden lokalen Feldänderungen darauf erneut angewendet.
-- **Wiederholungen:** Neu erzeugte Aufgabenvorkommen, geplante Zahlungen, daraus gebuchte Transaktionen, Standardkategorien und Verknüpfungen erhalten **deterministische IDs** (z. B. aus Serie + Datum). Zwei Geräte, die dieselbe Wiederholung offline erzeugen, erzeugen denselben Datensatz. Bestehende Datensätze behalten ihre IDs.
+## How data integrity is ensured
 
-## Konfliktregeln
+- **Local first, queued atomically:** Every change is saved in the same IndexedDB transaction and written to the queue as an operation (Dexie middleware). There is no state of "saved but never queued". The UI never waits for the server.
+- **Operations** carry a unique ID, device, entity, kind, changed fields with their previous value, the last seen server revision, and the protocol version. Client timestamps are for diagnostics only.
+- **Idempotency:** The server records processed operation IDs in the same transaction as the change. If the response is lost, the same operation is sent again and takes effect only once (no duplicate transactions, no double-counted values, no duplicate notes).
+- **Ordering:** The server assigns consecutive revisions. Devices fetch "everything after revision X" in pages and store data and progress atomically. Failures are retried with exponential backoff and jitter; only one tab synchronizes at a time (Web Locks).
+- **No overwriting of pending changes:** If an older server state arrives while fetching, the still-pending local field changes are re-applied on top of it.
+- **Recurrences:** Newly generated task occurrences, planned payments, transactions booked from them, default categories and links receive **deterministic IDs** (e.g. from series + date). Two devices that generate the same recurrence offline produce the same record. Existing records keep their IDs.
 
-Zentral implementiert in `shared/sync/merge.ts` (Feldsemantik in `shared/sync/schema.ts`):
+## Conflict rules
 
-| Situation | Ergebnis |
+Implemented centrally in `shared/sync/merge.ts` (field semantics in `shared/sync/schema.ts`):
+
+| Situation | Result |
 | --- | --- |
-| Verschiedene Felder geändert (z. B. Titel und Priorität) | Beide Änderungen werden übernommen. |
-| Gleiches Feld, gleicher neuer Wert | Kein Konflikt. |
-| Gleiches Feld, verschiedene Werte | Konflikt. Bis zur Entscheidung gilt überall der zuerst angekommene Wert; der andere ist im Konflikt gespeichert. Auswahl: aktuelle Version behalten oder die andere übernehmen. |
-| Notizinhalt auf zwei Geräten geändert | Konflikt; zusätzlich „Beide behalten“: legt eine Konfliktkopie mit der anderen Version an, zum manuellen Zusammenführen. |
-| Betrag, Währung, Art, Datum einer Buchung | Normale Felder: gleichzeitige Änderungen sind Konflikte, nie Summen oder Doppelbuchungen. |
-| Notiz-Eigenschaften (YAML-Properties) | Pro Eigenschaft getrennt zusammengeführt; dieselbe Eigenschaft unterschiedlich geändert = Konflikt. Der Markdown-Text ist ein Feld: gleichzeitige Änderungen = Konflikt mit „Beide behalten“. |
-| Habit-Messwerte | Pro Messwert getrennt zusammengeführt. Derselbe Messwert auf zwei Geräten unterschiedlich gesetzt = Konflikt. Werte werden **nie addiert** (Aline speichert absolute Werte). |
-| `updatedAt`, „generiert bis“ | Buchhaltungsfelder: der größere Wert gilt, kein Konflikt, entscheidet nie über Inhalte. |
-| Gelöscht vs. geändert | Löschung gilt; die geänderte Fassung bleibt im Konflikt und kann wiederhergestellt werden. |
-| Geändert, nachdem anderswo gelöscht | Löschung bleibt (kein stilles Wiederauferstehen); die Änderung bleibt im Konflikt und kann wiederhergestellt werden. |
-| Ordner mit Inhalt gelöscht | Die App löscht bzw. verschiebt Inhalte wie bisher selbst; jede dieser Einzeländerungen wird synchronisiert. |
-| Verwaiste Verknüpfungen | Werden wie bisher beim Löschen mit entfernt; Verweise auf nicht vorhandene Einträge zeigt die App als fehlend an. |
+| Different fields changed (e.g. title and priority) | Both changes are applied. |
+| Same field, same new value | No conflict. |
+| Same field, different values | Conflict. Until a decision is made, the value that arrived first applies everywhere; the other one is stored in the conflict. Choice: keep the current version or take the other one. |
+| Note content changed on two devices | Conflict; additionally „Beide behalten“ (Keep both): creates a conflict copy with the other version, for manual merging. |
+| Amount, currency, kind, date of a transaction | Ordinary fields: concurrent changes are conflicts, never sums or double bookings. |
+| Note properties (YAML properties) | Merged per property; the same property changed differently = conflict. The Markdown text is one field: concurrent changes = conflict with „Beide behalten“. |
+| Habit measurements | Merged per measurement. The same measurement set differently on two devices = conflict. Values are **never added up** (Aline stores absolute values). |
+| `updatedAt`, "generated until" | Bookkeeping fields: the larger value wins, no conflict, never decides over content. |
+| Deleted vs. changed | The deletion applies; the changed version stays in the conflict and can be restored. |
+| Changed after being deleted elsewhere | The deletion stays (no silent resurrection); the change stays in the conflict and can be restored. |
+| Folder deleted with contents | The app deletes or moves contents itself as before; each of these individual changes is synchronized. |
+| Orphaned links | Removed on deletion as before; references to nonexistent entries are shown as missing by the app. |
 
-Löschungen werden als Löschmarkierungen (Tombstones) gespeichert. Entfernt der Betreiber alte Markierungen (`prune-tombstones`), erkennt der Server Geräte, die seitdem nicht abgeglichen haben (`cursor-expired`); diese laden den vollständigen Stand neu, statt alte Daten zurückzuschreiben.
+Deletions are stored as deletion markers (tombstones). If the operator removes old markers (`prune-tombstones`), the server detects devices that have not reconciled since then (`cursor-expired`); these reload the full state instead of writing old data back.
 
-Notizen im alten Block-Format (vor Schema 4), die noch von einem Server oder Gerät kommen, werden beim Empfang automatisch in Markdown umgewandelt. Hat ein Gerät mit aktiver Synchronisierung die Umstellung lokal durchgeführt, überträgt es sie als normale Änderung.
+Notes in the old block format (before schema 4) that still arrive from a server or device are automatically converted to Markdown on receipt. If a device with active synchronization performed the conversion locally, it transmits it as a normal change.
 
-## Erster Abgleich
+## First reconciliation
 
-| Fall | Verhalten |
+| Case | Behavior |
 | --- | --- |
-| Server leer, Gerät hat Daten | Zusammenfassung, dann Hochladen mit unveränderten IDs und Beziehungen. |
-| Server hat Daten, Gerät leer | Herunterladen und lokal atomar übernehmen (ersetzt nur Startdaten wie Standardkategorien und Vorlagen). |
-| Beide haben eigene Daten | Kein automatisches Zusammenführen. Angeboten wird nur: Sicherung exportieren (Pflicht) und dann die Gerätedaten durch die Serverdaten ersetzen — oder abbrechen und lokal weiterarbeiten. |
+| Server empty, device has data | Summary, then upload with unchanged IDs and relations. |
+| Server has data, device empty | Download and adopt locally and atomically (replaces only starter data such as default categories and templates). |
+| Both have their own data | No automatic merging. The only options offered: export a backup (mandatory) and then replace the device data with the server data — or cancel and keep working locally. |
 
-## Backups bei aktiver Synchronisierung
+## Backups while synchronization is active
 
-Import und „Alle Daten löschen“ sind gesperrt, solange die Synchronisierung aktiv ist; sie würden sonst auf allen Geräten Massenlöschungen auslösen. Vorgehen: Verbindung trennen (lokale Daten bleiben), dann importieren; beim erneuten Verbinden greift der erste Abgleich mit bewusster Auswahl. Sicherungen enthalten weder Geräte-ID noch Sync-Zustand oder Zugangsdaten.
+Import and „Alle Daten löschen“ (Delete all data) are blocked while synchronization is active; otherwise they would trigger mass deletions on all devices. Procedure: disconnect (local data stays), then import; on reconnecting, the first reconciliation applies, with a deliberate choice. Backups contain neither device ID nor sync state or credentials.
 
-## Geräte verwalten und widerrufen
+## Managing and revoking devices
 
-**Synchronisierung & Geräte → Gekoppelte Geräte** zeigt Name, Hinzufügedatum, zuletzt gesehen und letzte Synchronisierung. **Entfernen** sperrt den Serverzugang des Geräts sofort. Bereits auf dem Gerät gespeicherte Daten werden dadurch **nicht** aus der Ferne gelöscht.
+**Synchronisierung & Geräte → Gekoppelte Geräte** (Paired devices) shows name, date added, last seen, and last synchronization. **Entfernen** (Remove) immediately blocks the device's server access. Data already stored on the device is **not** deleted remotely by this.
 
-**Verbindung trennen** beendet die Synchronisierung auf diesem Gerät und gibt dessen Zugang auf; lokale Daten bleiben. Lokales Löschen ist eine eigene, separat bestätigte Aktion unter „Sicherung & Daten“.
+**Verbindung trennen** (Disconnect) ends synchronization on this device and gives up its access; local data stays. Deleting locally is a separate, separately confirmed action under „Sicherung & Daten“.
 
-## Datenschutz
+## Privacy
 
-- Lokal: Daten liegen unverschlüsselt im Browserprofil.
-- Übertragung: TLS (bei HTTPS-Betrieb).
-- Server: speichert und verarbeitet alle synchronisierten Inhalte **im Klartext**. Das ist **keine Ende-zu-Ende-Verschlüsselung**. Server, Datenverzeichnis und Sicherungen entsprechend schützen.
-- Eine echte Ende-zu-Ende-Verschlüsselung wurde bewusst nicht ergänzt. Sie bräuchte Schlüsselverwaltung, Gerätefreigabe, Wiederherstellung und Rotation — und spätere MCP-Tools auf dem Server könnten verschlüsselte Inhalte ohne ausdrücklich autorisierten Entschlüsselungsweg nicht lesen.
+- Local: data is stored unencrypted in the browser profile.
+- Transport: TLS (when running over HTTPS).
+- Server: stores and processes all synchronized content **in plain text**. This is **not end-to-end encryption**. Protect the server, data directory and backups accordingly.
+- True end-to-end encryption was deliberately not added. It would require key management, device approval, recovery and rotation — and future MCP tools on the server could not read encrypted content without an explicitly authorized decryption path.
