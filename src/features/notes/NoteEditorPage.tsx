@@ -25,6 +25,7 @@ import { MarkdownView, useLinkTargets } from './MarkdownView';
 import { PropertiesEditor } from './PropertiesEditor';
 import { SHARE_MESSAGES, shareNote } from './share';
 import './notes.css';
+import { isStorageFull } from '../../app/saveErrors';
 
 type Mode = 'edit' | 'read';
 interface Snapshot { title: string; body: string; properties: NoteProperties }
@@ -121,7 +122,7 @@ function Editor({ initial }: { initial: Note }) {
           setErrorMsg('Die Notiz existiert nicht mehr.');
         }
       } catch (e) {
-        setErrorMsg((e as Error).name === 'QuotaExceededError' ? 'Der Speicher ist voll. Deine Änderungen sind nur noch in diesem Fenster vorhanden — exportiere eine Sicherung oder schaffe Platz.' : `Speichern fehlgeschlagen: ${(e as Error).message}. Deine Änderungen sind noch in diesem Fenster.`);
+        setErrorMsg(isStorageFull(e) ? 'Der Speicher ist voll. Deine Änderungen sind nur noch in diesem Fenster vorhanden — exportiere eine Sicherung oder schaffe Platz.' : `Speichern fehlgeschlagen: ${(e as Error).message}. Deine Änderungen sind noch in diesem Fenster.`);
       }
     })();
     inflight.current = run;
@@ -263,6 +264,15 @@ function Editor({ initial }: { initial: Note }) {
         onFocus={() => { titleAtFocus.current = latest.current.title; }}
         onChange={(e) => change({ ...latest.current, title: e.target.value })}
         onBlur={() => void commitTitle()}
+        onKeyDown={(e) => {
+          // Enter (or ↓ at the end) continues in the note body, as in Obsidian.
+          const atEnd = e.currentTarget.selectionStart === e.currentTarget.value.length;
+          if ((e.key === 'Enter' && !e.nativeEvent.isComposing) || (e.key === 'ArrowDown' && atEnd)) {
+            e.preventDefault();
+            document.querySelector<HTMLElement>('.md-cm .cm-content')?.focus();
+          }
+        }}
+        enterKeyHint="next"
         autoFocus={!initial.title} />
       <div className="row-wrap small muted" style={{ margin: '8px 0 16px' }}>
         <span>Bearbeitet {new Intl.DateTimeFormat(s.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(meta.updatedAt)}</span>

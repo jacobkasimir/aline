@@ -223,7 +223,7 @@ export default function TodayPage() {
   return (
     <div className="page">
       <header className="today-head">
-        <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="today-head-main">
           <p className="today-date">{formatDateKey(today, s.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
           <h1>{greeting(s.displayName)}</h1>
         </div>

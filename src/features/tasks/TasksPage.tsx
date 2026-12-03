@@ -20,6 +20,7 @@ import { TaskRow } from './TaskRow';
 import { useTaskActions } from './taskActions';
 import { canSnooze } from './snooze';
 import { Collapsible, PERIOD_SWIPE_CLASS, usePeriodSwipe, withViewTransition } from '../../ui/gestures';
+import { Hint } from '../../ui/Hint';
 
 /** True once the list has been on screen for a moment: only rows added later play the enter animation. */
 function useListReady(): boolean {
@@ -243,7 +244,7 @@ export default function TasksPage() {
                     {g.tone === 'overdue' && <p className="xs muted" style={{ marginTop: 6 }}>Überfällige Aufgaben werden nie automatisch verschoben. Nutze das Aktionsmenü (oder wische nach links), um sie neu zu planen, oder erledige sie.</p>}
                   </Collapsible>
                 )) : <ul className="list card card-flush">{visible.map(row)}</ul>}
-                <p className="xs muted show-mobile">Wischen: nach rechts erledigen, nach links bearbeiten, verschieben oder löschen · Lange drücken: alle Aktionen</p>
+                <Hint id="task-gestures" className="show-mobile">Wischen: nach rechts erledigen, nach links bearbeiten, verschieben oder löschen · Lange drücken: alle Aktionen</Hint>
               </div>
             )}
           </section>

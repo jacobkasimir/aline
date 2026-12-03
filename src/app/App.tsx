@@ -8,6 +8,7 @@ import { Onboarding } from '../features/onboarding/Onboarding';
 import { Suspense, useEffect } from 'react';
 import { startSyncEngine } from '../sync/engine';
 import { Loading } from '../ui/Basics';
+import { useStorageErrorToasts } from './saveErrors';
 
 const TodayPage = lazy(() => import('../features/today/TodayPage'));
 const TasksPage = lazy(() => import('../features/tasks/TasksPage'));
@@ -52,6 +53,7 @@ function Gate() {
     } catch { /* theme hint is only a paint optimisation */ }
   }, [settings.theme]);
   useEffect(() => startSyncEngine(), []);
+  useStorageErrorToasts();
   // A pairing link (QR code) on a fresh device goes straight to pairing; the data then comes from the server.
   if (!settings.onboardingDone && /(?:^#|&)pair=/.test(location.hash)) {
     return <div className="page page-narrow" style={{ paddingTop: 24 }}><Suspense fallback={<Loading />}><SyncSettings /></Suspense></div>;

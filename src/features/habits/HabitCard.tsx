@@ -24,6 +24,7 @@ import { Dialog } from '../../ui/Dialog';
 import { useToast } from '../../ui/Toast';
 import { t } from '../../i18n/de';
 import { PERIOD_SWIPE_CLASS, useLongPress, usePeriodSwipe, withViewTransition } from '../../ui/gestures';
+import { saveErrorMessage } from '../../app/saveErrors';
 
 type View = 'week' | 'month';
 type Cell = 'done' | 'failed' | 'skipped' | 'progress' | 'inProgress' | 'missed' | 'empty' | 'off' | 'future';
@@ -100,7 +101,7 @@ export function HabitCard({ habit, logs, today, onEditValues, onEdit }: { habit:
     try {
       await fn();
     } catch (e) {
-      toast(`Konnte nicht speichern: ${(e as Error).message}`);
+      toast(saveErrorMessage(e), { kind: 'error' });
     }
   };
 

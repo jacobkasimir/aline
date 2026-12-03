@@ -14,6 +14,7 @@ import { useToast } from '../../ui/Toast';
 import { t } from '../../i18n/de';
 import { formatMetricValue, formatQty } from './format';
 import { loopFeedback } from './HabitCard';
+import { saveErrorMessage } from '../../app/saveErrors';
 
 function fmtTimer(ms: number) {
   const s = Math.floor(ms / 1000);
@@ -45,7 +46,7 @@ export function HabitTracker({ habit, date, today, log, weekLogs, locale, weekSt
     try {
       await fn();
     } catch (e) {
-      toast(`Konnte nicht speichern: ${(e as Error).message}`, { kind: 'error' });
+      toast(saveErrorMessage(e), { kind: 'error' });
     } finally {
       setBusy(false);
     }

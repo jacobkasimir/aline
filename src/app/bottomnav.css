@@ -26,6 +26,7 @@
     max-width: 100%; font-size: 10.5px; font-weight: 600; letter-spacing: 0.005em; line-height: 1.1;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  .bottom-nav .tab-label-long { font-size: 10px; letter-spacing: -0.015em; }
   .bottom-nav a[aria-current='page'] { color: var(--accent-text); }
   .bottom-nav a[aria-current='page'] .tab-icon { background: var(--accent-surface); }
   .bottom-nav a:active .tab-icon { transform: scale(0.9); }
@@ -35,4 +36,5 @@
 @media (max-width: 359px) {
   .bottom-nav .tab-icon { width: 44px; }
   .bottom-nav .tab-label { font-size: 10px; }
+  .bottom-nav .tab-label-long { font-size: 9.5px; }
 }

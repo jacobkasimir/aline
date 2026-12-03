@@ -3,7 +3,8 @@
   publish = "dist"
   # Skip the build (exit 0) when a push only touches the native apps, docs, design or tests.
   # The first build of a branch (no cached commit yet) always runs.
-  ignore = "[ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ':(exclude)ios' ':(exclude)android' ':(exclude)docs' ':(exclude)design' ':(exclude)tests' ':(exclude)*.md'"
+  # Any error (empty or unknown cached commit, shallow clone) exits non-zero, so Netlify builds.
+  ignore = "[ -n \"$CACHED_COMMIT_REF\" ] && [ -n \"$COMMIT_REF\" ] && [ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git cat-file -e \"$CACHED_COMMIT_REF^{commit}\" && git diff --quiet \"$CACHED_COMMIT_REF\" \"$COMMIT_REF\" -- . ':(exclude)ios' ':(exclude)android' ':(exclude)docs' ':(exclude)design' ':(exclude)tests' ':(exclude)*.md'"
 
 [build.environment]
   NODE_VERSION = "22"

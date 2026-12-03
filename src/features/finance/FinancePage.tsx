@@ -100,9 +100,11 @@ function Overview() {
     <div className="stack-lg">
       <div className="row-wrap">
         <Segmented label="Zeitraum" value={mode} onChange={setMode} options={[{ value: 'month', label: 'Monat' }, { value: 'year', label: 'Jahr' }]} />
-        <button className="icon-btn" aria-label="Vorheriger Zeitraum" onClick={() => period.go(-1)}><ChevronLeft size={18} /></button>
-        <h2 aria-live="polite" style={{ minWidth: 150, textAlign: 'center' }}>{label}</h2>
-        <button className="icon-btn" aria-label="Nächster Zeitraum" onClick={() => period.go(1)}><ChevronRight size={18} /></button>
+        <div className="period-nav">
+          <button className="icon-btn" aria-label="Vorheriger Zeitraum" onClick={() => period.go(-1)}><ChevronLeft size={18} /></button>
+          <h2 aria-live="polite" className="period-nav-label">{label}</h2>
+          <button className="icon-btn" aria-label="Nächster Zeitraum" onClick={() => period.go(1)}><ChevronRight size={18} /></button>
+        </div>
         {anchor !== monthKey(today) && <button className="btn btn-sm" onClick={() => setAnchor(monthKey(today))}>Aktuell</button>}
       </div>
       <div ref={period.ref} className={`stack-lg ${PERIOD_SWIPE_CLASS}`} {...period.handlers}>

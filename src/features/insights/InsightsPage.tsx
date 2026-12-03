@@ -81,15 +81,17 @@ export default function InsightsPage() {
       <div className="stack-lg">
         <section aria-labelledby="rev-h" className="stack">
           <div className="row-wrap">
-            <h2 id="rev-h" style={{ flex: 1 }}>Wochenrückblick</h2>
-            <button className="icon-btn" aria-label="Vorherige Woche" onClick={() => setWeekStart(addDays(weekStart, -7))}><ChevronLeft size={18} /></button>
-            <span aria-live="polite" className="num" style={{ minWidth: 170, textAlign: 'center' }}>{formatDateKey(weekStart, s.locale, { day: 'numeric', month: 'short' })} – {formatDateKey(to, s.locale, { day: 'numeric', month: 'short', year: 'numeric' })}</span>
-            <button className="icon-btn" aria-label="Nächste Woche" disabled={isCurrent} onClick={() => setWeekStart(addDays(weekStart, 7))}><ChevronRight size={18} /></button>
+            <h2 id="rev-h" style={{ flex: '1 1 100%' }}>Wochenrückblick</h2>
+            <div className="period-nav">
+              <button className="icon-btn" aria-label="Vorherige Woche" onClick={() => setWeekStart(addDays(weekStart, -7))}><ChevronLeft size={18} /></button>
+              <span aria-live="polite" className="num period-nav-label">{formatDateKey(weekStart, s.locale, { day: 'numeric', month: 'short' })} – {formatDateKey(to, s.locale, { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+              <button className="icon-btn" aria-label="Nächste Woche" disabled={isCurrent} onClick={() => setWeekStart(addDays(weekStart, 7))}><ChevronRight size={18} /></button>
+            </div>
             <button className="btn" onClick={saveAsNote} disabled={!review}><FileText size={15} /> Als Notiz speichern</button>
           </div>
           {isCurrent && <p className="small muted">Die aktuelle Woche ist noch nicht abgeschlossen; Werte sind vorläufig.</p>}
           {review && (
-            <div className="grid-3">
+            <div className="grid-3 stat-grid">
               <div className="card metric"><span className="metric-label">Aufgaben erledigt</span><span className="metric-value">{review.tasksCompleted}</span><span className="metric-sub">Vorwoche: {review.tasksCompletedPrev} · {review.tasksOverdue} aktuell überfällig</span></div>
               <div className="card metric"><span className="metric-label">Gewohnheiten</span><span className="metric-value">{review.habitConsistency === null ? '—' : `${Math.round(review.habitConsistency * 100)} %`}</span><span className="metric-sub">{review.habitConsistency === null ? t.common.notEnoughData : `${review.habits.reduce((a, h) => a + h.done, 0)} von ${review.habits.reduce((a, h) => a + h.eligible, 0)} geplanten Terminen; Übersprungenes nicht mitgezählt`}</span></div>
               <div className="card metric"><span className="metric-label">Notizen</span><span className="metric-value">{review.notesCreated}</span><span className="metric-sub">neu · {review.notesUpdated} bearbeitet</span></div>

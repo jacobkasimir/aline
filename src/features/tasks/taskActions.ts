@@ -7,6 +7,7 @@ import type { Task } from '../../db/types';
 import { deleteTasks, restoreTasks, setTaskStatus } from '../../db/services/tasks';
 import { useToast } from '../../ui/Toast';
 import { snoozeToTomorrow, undoSnooze } from './snooze';
+import { saveErrorMessage } from '../../app/saveErrors';
 
 export function useTaskActions(today: string) {
   const toast = useToast();
@@ -15,7 +16,7 @@ export function useTaskActions(today: string) {
       try {
         await fn();
       } catch (e) {
-        toast(`Konnte nicht speichern: ${(e as Error).message}`, { kind: 'error' });
+        toast(saveErrorMessage(e), { kind: 'error' });
       }
     };
     return {

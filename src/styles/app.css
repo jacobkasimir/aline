@@ -527,8 +527,9 @@ kbd { font-family: var(--font); font-size: 11px; font-weight: 550; line-height: 
 
 /* dashboard */
 .today-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s3) var(--s4); margin-bottom: var(--s6); flex-wrap: wrap; }
+.today-head-main { min-width: 0; flex: 1 1 0; }
 .today-date { color: var(--text-secondary); font-weight: 550; font-size: 14px; margin-bottom: 2px; }
-@media (max-width: 767px) { .today-head { align-items: flex-start; margin-bottom: var(--s5); } .today-head > div:first-child { flex-basis: 100%; } }
+@media (max-width: 767px) { .today-head { align-items: flex-start; margin-bottom: var(--s5); } .today-head-main { flex-basis: 100%; } .today-head .page-actions { width: 100%; } .today-head .page-actions > .btn:first-child { flex: 1; } }
 .intention { margin-top: 10px; display: flex; align-items: center; gap: 8px; color: var(--text-secondary); max-width: 640px; }
 .intention input { font-size: 15px; color: var(--text); }
 /* Today dashboard: one column on phones/tablets, two on desktop, three on wide screens. */
@@ -777,4 +778,23 @@ table.data td.num, table.data th.num { text-align: right; }
   .settings-layout > .tabs a { border-bottom: 0; margin: 0; border-radius: 8px; padding: 8px 10px; white-space: normal; line-height: 1.3; }
   .settings-layout > .tabs a:hover { background: var(--surface-hover); }
   .settings-layout > .tabs a[aria-current='page'] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--border), var(--shadow-card); }
+}
+
+/* Period navigation (‹ label ›): arrows never wrap away from their label. */
+.period-nav { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.period-nav-label { min-width: 0; text-align: center; white-space: nowrap; padding: 0 4px; }
+h2.period-nav-label { min-width: 9.5em; }
+@media (max-width: 480px) { .period-nav { flex: 1 1 100%; justify-content: space-between; } }
+
+/* One-time tips */
+.hint { display: flex; align-items: flex-start; gap: 8px; padding: 8px 6px 8px 12px; border-radius: var(--r-input); background: var(--surface-muted); color: var(--text-secondary); }
+.hint p { flex: 1; min-width: 0; margin: 2px 0 0; line-height: 1.45; }
+.hint-icon { flex: none; margin-top: 3px; color: var(--accent-text); }
+.hint .icon-btn { flex: none; margin-top: -2px; }
+
+/* Phones: small stat tiles two per row; scrollable tab rows fade out at the edge. */
+@media (max-width: 767px) {
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+  .stat-grid > .card { padding: var(--s4); }
+  .tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 28px; }
 }

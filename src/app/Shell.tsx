@@ -14,6 +14,7 @@ import { CommandPalette } from '../features/palette/CommandPalette';
 import { QuickAdd, type QuickKind } from '../features/capture/QuickAdd';
 import { useBackgroundJobs } from './background';
 import { UpdateBanner } from './UpdateBanner';
+import { StorageWarning } from './StorageWarning';
 import { dueAt } from '../domain/reminders';
 import { useNow } from './context';
 import { GO_TARGETS, modKeyLabel, useGlobalShortcuts } from './shortcuts';
@@ -196,7 +197,7 @@ export function Shell() {
           {mobileItems.map((s) => {
             const I = NAV[s].icon;
             const active = isActivePath(location.pathname, NAV[s].path);
-            return <Link key={s} to={NAV[s].path} aria-current={active ? 'page' : undefined}><span className="tab-icon"><I size={21} strokeWidth={active ? 2.25 : 1.9} /></span><span className="tab-label">{NAV[s].label}</span></Link>;
+            return <Link key={s} to={NAV[s].path} aria-current={active ? 'page' : undefined}><span className="tab-icon"><I size={21} strokeWidth={active ? 2.25 : 1.9} /></span><span className={`tab-label${NAV[s].label.length > 10 ? ' tab-label-long' : ''}`}>{NAV[s].label}</span></Link>;
           })}
           <Link to="/more" aria-current={moreActive ? 'page' : undefined}><span className="tab-icon"><MoreIcon size={21} strokeWidth={moreActive ? 2.25 : 1.9} /></span><span className="tab-label">{t.nav.more}</span></Link>
         </nav>
@@ -206,6 +207,7 @@ export function Shell() {
       <QuickAdd kind={quick} onClose={() => setQuick(null)} onKindChange={setQuick} />
       <ShortcutsDialog open={help} onClose={() => setHelp(false)} />
       <UpdateBanner />
+      <StorageWarning />
     </div>
     </ShellCtx.Provider>
   );

@@ -29,6 +29,7 @@ import { noteMarkdown } from './editor/markdownLanguage';
 import { livePreview, setPreviewContext, wikiTitle, type PreviewHandlers } from './editor/livePreviewPlugin';
 import { toggleBulletList, toggleCode, toggleHeading, toggleTaskDone, toggleWrap } from './editor/formatting';
 import { wikiCompletionSource } from './editor/wikiCompletion';
+import { isStorageFull } from '../../app/saveErrors';
 
 interface Props {
   value: string;
@@ -216,7 +217,7 @@ export function MarkdownEditor({ value, onChange, candidates, resolve, selfId, f
       try {
         names.push((await importImageFile(f)).id);
       } catch (e) {
-        toast((e as Error).name === 'QuotaExceededError' ? 'Der Speicher ist voll – das Bild konnte nicht gespeichert werden.' : `Bild „${f.name || 'Foto'}“: ${(e as Error).message}`, { kind: 'error' });
+        toast(isStorageFull(e) ? 'Der Speicher ist voll – das Bild konnte nicht gespeichert werden.' : `Bild „${f.name || 'Foto'}“: ${(e as Error).message}`, { kind: 'error' });
       } finally {
         setBusy((n) => n - 1);
       }
