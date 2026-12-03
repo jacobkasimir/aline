@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Archive, ArrowDownWideNarrow, Download, FileStack, History, ListChecks, Pin, Share, Star, Trash2 } from 'lucide-react';
@@ -9,7 +9,7 @@ import { noteToMarkdownFile } from '../../db/services/vault';
 import { moveCheckedToBottom, setAllTasks, taskCheckboxOffsets, toggleTaskCheckbox, safeFileName } from '../../domain/markdown';
 import { useSettings } from '../../app/context';
 import { markDirty, registerFlusher } from '../../app/pendingSaves';
-import { Callout, EmptyState, Loading, SaveIndicator, Segmented } from '../../ui/Basics';
+import { Callout, EmptyState, Loading, Segmented } from '../../ui/Basics';
 import { Dialog, useConfirm } from '../../ui/Dialog';
 import { Menu } from '../../ui/Menu';
 import { PromptDialog } from '../../ui/PromptDialog';
@@ -26,12 +26,13 @@ import { PropertiesEditor } from './PropertiesEditor';
 import { SHARE_MESSAGES, shareNote } from './share';
 import './notes.css';
 
-type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'conflict';
 type Mode = 'edit' | 'read';
 interface Snapshot { title: string; body: string; properties: NoteProperties }
 
-const AUTOSAVE_MS = 700;
-const MODE_KEY = 'aline.noteMode';
+/** Saving is silent, as in Apple Notes: shortly after typing stops, and at once on blur, ⌘S, leaving the page or hiding the app. */
+const AUTOSAVE_MS = 400;
+/** Per-device view preference. (New key: the live preview editor is the default for everyone.) */
+const MODE_KEY = 'aline.noteView';
 
 function storedMode(): Mode {
   try {
@@ -56,7 +57,6 @@ function Editor({ initial }: { initial: Note }) {
   const toast = useToast();
   const [doc, setDoc] = useState<Snapshot>({ title: initial.title, body: initial.body, properties: initial.properties ?? {} });
   const [mode, setModeState] = useState<Mode>(initial.body.trim() ? storedMode() : 'edit');
-  const [state, setState] = useState<SaveState>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [conflict, setConflict] = useState<Note | null>(null);
   const [templateName, setTemplateName] = useState<string | null>(null);
@@ -65,6 +65,10 @@ function Editor({ initial }: { initial: Note }) {
   const baseRev = useRef(initial.rev);
   const dirty = useRef(false);
   const timer = useRef<number | undefined>(undefined);
+  /** The save in progress; saves run one after another so each uses the revision of the previous one. */
+  const inflight = useRef<Promise<void> | null>(null);
+  /** A conflict is waiting for the user's decision: no automatic saves until then. */
+  const inConflict = useRef(false);
   const latest = useRef(doc);
   latest.current = doc;
   const token = useRef({});
@@ -85,40 +89,46 @@ function Editor({ initial }: { initial: Note }) {
   // Another tab, a renamed link target or a sync saved a newer revision while we have no local changes: adopt it.
   useEffect(() => {
     if (!live || live.rev === baseRev.current) return;
-    if (!dirty.current && state !== 'saving') {
+    if (!dirty.current && !inflight.current) {
       baseRev.current = live.rev;
       setDoc({ title: live.title, body: live.body, properties: live.properties ?? {} });
     }
-  }, [live, state]);
+  }, [live]);
 
-  const save = useCallback(async (forceSave = false) => {
+  const save = useCallback(async (forceSave = false): Promise<void> => {
     window.clearTimeout(timer.current);
-    if (!dirty.current && !forceSave) return;
-    setState('saving');
+    while (inflight.current) await inflight.current;
+    if (!forceSave && (!dirty.current || inConflict.current)) return;
     const snapshot = latest.current;
-    try {
-      const res = await saveNote(initial.id, baseRev.current, { title: snapshot.title, body: snapshot.body, properties: snapshot.properties }, { force: forceSave });
-      if (res.ok) {
-        baseRev.current = res.rev;
-        if (latest.current === snapshot) {
-          dirty.current = false;
-          markDirty(token.current, false);
-          setState('saved');
+    const run = (async () => {
+      try {
+        const res = await saveNote(initial.id, baseRev.current, { title: snapshot.title, body: snapshot.body, properties: snapshot.properties }, { force: forceSave });
+        if (res.ok) {
+          baseRev.current = res.rev;
+          if (latest.current === snapshot) {
+            dirty.current = false;
+            markDirty(token.current, false);
+          } else {
+            timer.current = window.setTimeout(() => void save(), AUTOSAVE_MS);
+          }
+          inConflict.current = false;
+          setConflict(null);
+          setErrorMsg(null);
+        } else if (res.reason === 'conflict') {
+          inConflict.current = true;
+          setConflict(res.current);
         } else {
-          setState('pending');
-          timer.current = window.setTimeout(() => void save(), AUTOSAVE_MS);
+          setErrorMsg('Die Notiz existiert nicht mehr.');
         }
-        setConflict(null);
-      } else if (res.reason === 'conflict') {
-        setConflict(res.current);
-        setState('conflict');
-      } else {
-        setState('error');
-        setErrorMsg('Die Notiz existiert nicht mehr.');
+      } catch (e) {
+        setErrorMsg((e as Error).name === 'QuotaExceededError' ? 'Der Speicher ist voll. Deine Änderungen sind nur noch in diesem Fenster vorhanden — exportiere eine Sicherung oder schaffe Platz.' : `Speichern fehlgeschlagen: ${(e as Error).message}. Deine Änderungen sind noch in diesem Fenster.`);
       }
-    } catch (e) {
-      setState('error');
-      setErrorMsg((e as Error).name === 'QuotaExceededError' ? 'Der Speicher ist voll. Deine Änderungen sind nur noch in diesem Fenster vorhanden — exportiere eine Sicherung oder schaffe Platz.' : `Speichern fehlgeschlagen: ${(e as Error).message}. Deine Änderungen sind noch in diesem Fenster.`);
+    })();
+    inflight.current = run;
+    try {
+      await run;
+    } finally {
+      inflight.current = null;
     }
   }, [initial.id]);
 
@@ -127,18 +137,29 @@ function Editor({ initial }: { initial: Note }) {
     if (dirty.current) void save();
     markDirty(token.current, false);
   }, [save]);
+  // ⌘S / Ctrl+S anywhere on the page: save now instead of the browser's "Save page" dialog.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void save();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [save]);
 
   const change = (next: Snapshot) => {
     setDoc(next);
     latest.current = next;
     dirty.current = true;
     markDirty(token.current, true);
-    if (state !== 'conflict') {
-      setState('pending');
+    if (!inConflict.current) {
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => void save(), AUTOSAVE_MS);
     }
   };
+  const candidates = useMemo(() => [...targets.notes, ...targets.tasks], [targets]);
 
   /** Title committed (blur): like renaming a file in Obsidian, links in other notes follow. */
   const commitTitle = async () => {
@@ -154,10 +175,7 @@ function Editor({ initial }: { initial: Note }) {
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      void save();
-    } else if (mod && e.key.toLowerCase() === 'e') {
+    if (mod && e.key.toLowerCase() === 'e') {
       e.preventDefault();
       setMode(mode === 'edit' ? 'read' : 'edit');
     }
@@ -186,13 +204,12 @@ function Editor({ initial }: { initial: Note }) {
   };
 
   return (
-    <div className="page page-narrow" onKeyDown={onKeyDown}>
+    <div className="page page-narrow" onKeyDown={onKeyDown} onBlur={() => { if (dirty.current) void save(); }}>
       <div className="row-wrap" style={{ marginBottom: 12 }}>
         <nav className="breadcrumbs" aria-label="Pfad" style={{ flex: 1, minWidth: 0 }}>
           <Link to="/notes">{t.nav.notes}</Link>
           {path.map((f) => <span key={f.id} className="row" style={{ gap: 4 }}>›<Link to={`/notes?folder=${f.id}`}>{f.name}</Link></span>)}
         </nav>
-        <SaveIndicator state={state} />
         <Segmented label="Ansicht" value={mode} onChange={setMode} options={[{ value: 'edit', label: 'Bearbeiten' }, { value: 'read', label: 'Lesen' }]} />
         <button type="button" className="icon-btn" aria-pressed={meta.pinned} aria-label={meta.pinned ? 'Nicht mehr anheften' : 'Anheften'} onClick={() => updateNoteMeta(meta.id, { pinned: !meta.pinned })}><Pin size={17} fill={meta.pinned ? 'currentColor' : 'none'} /></button>
         <button type="button" className="icon-btn" aria-label="Teilen" title="Teilen" onClick={() => void share()}><Share size={17} /></button>
@@ -227,14 +244,14 @@ function Editor({ initial }: { initial: Note }) {
         ]} />
       </div>
 
-      {state === 'error' && <div style={{ marginBottom: 12 }}><Callout kind="error">{errorMsg} <button className="btn btn-sm" onClick={() => save(false)}>Erneut versuchen</button></Callout></div>}
+      {errorMsg && <div style={{ marginBottom: 12 }}><Callout kind="error">{errorMsg} <button className="btn btn-sm" onClick={() => save(false)}>Erneut versuchen</button></Callout></div>}
       {conflict && (
         <div style={{ marginBottom: 12 }}>
           <Callout kind="warn">
             <strong>Diese Notiz wurde an anderer Stelle geändert</strong> (z. B. in einem anderen Tab). Deine Änderungen wurden noch nicht gespeichert.
             <div className="row-wrap" style={{ marginTop: 8 }}>
               <button className="btn btn-sm" onClick={async () => { await save(true); toast('Deine Version wurde gespeichert. Die andere ist unter „Frühere Versionen“ abrufbar.'); }}>Meine Version behalten</button>
-              <button className="btn btn-sm" onClick={() => { baseRev.current = conflict.rev; dirty.current = false; markDirty(token.current, false); setDoc({ title: conflict.title, body: conflict.body, properties: conflict.properties ?? {} }); setConflict(null); setState('idle'); }}>Andere Version laden (meine verwerfen)</button>
+              <button className="btn btn-sm" onClick={() => { baseRev.current = conflict.rev; dirty.current = false; inConflict.current = false; markDirty(token.current, false); setDoc({ title: conflict.title, body: conflict.body, properties: conflict.properties ?? {} }); setConflict(null); }}>Andere Version laden (meine verwerfen)</button>
             </div>
           </Callout>
         </div>
@@ -256,7 +273,7 @@ function Editor({ initial }: { initial: Note }) {
         : <button type="button" className="btn btn-sm btn-ghost" style={{ marginBottom: 12 }} onClick={() => setShowProps(true)}>+ Eigenschaften</button>}
 
       {mode === 'edit'
-        ? <MarkdownEditor value={doc.body} onChange={(body) => change({ ...latest.current, body })} candidates={[...targets.notes, ...targets.tasks]} selfId={initial.id} autoFocus={!!initial.title && !initial.body} />
+        ? <MarkdownEditor value={doc.body} onChange={(body) => change({ ...latest.current, body })} candidates={candidates} resolve={targets.resolve} selfId={initial.id} folderId={meta.folderId} autoFocus={!!initial.title && !initial.body} />
         : <MarkdownView body={doc.body} folderId={meta.folderId} onToggleTask={(i) => change({ ...latest.current, body: toggleTaskCheckbox(latest.current.body, i) })} />}
 
       <div className="grid-2" style={{ marginTop: 40 }}>

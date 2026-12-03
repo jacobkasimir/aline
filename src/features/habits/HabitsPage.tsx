@@ -14,6 +14,7 @@ import { HabitEditor } from './HabitEditor';
 import { DayEditor } from './DayEditor';
 import { GroupTree } from './GroupTree';
 import { childrenOf, groupPath } from './groups';
+import { Collapsible } from '../../ui/gestures';
 
 export function descendantGroupIds(groups: HabitGroup[], id: string): Set<string> {
   const out = new Set([id]);
@@ -107,12 +108,13 @@ export default function HabitsPage() {
             </EmptyState></div>
           ) : (
             <>
-              <p className="xs muted hcard-hint">{s.habitOneTapCheck ? 'Tippen: abhaken / leeren · Lange drücken oder Rechtsklick: Geschafft, In Arbeit, Nicht geschafft, Überspringen, Kommentar' : 'Tippen: Menü öffnen · Lange drücken: abhaken / leeren'}</p>
+              <p className="xs muted hcard-hint">{s.habitOneTapCheck ? 'Tippen: abhaken / leeren · Lange drücken oder Rechtsklick: Geschafft, In Arbeit, Nicht geschafft, Überspringen, Kommentar' : 'Tippen: Menü öffnen · Lange drücken: abhaken / leeren'}<span className="show-mobile"> · Kalender seitlich wischen: Woche/Monat wechseln · Kopfzeile lange drücken: bearbeiten</span></p>
               {groupedHabits(pool, groups).map(({ group, path, habits: hs }) => (
-                <div key={group?.id ?? 'none'} className="stack-sm">
-                  <div className="group-label">{path}</div>
-                  {hs.map((h) => <HabitCard key={h.id} habit={h} logs={logsByHabit.get(h.id) ?? NONE} today={today} onEditValues={(d) => setEditDay({ habit: h, date: d })} onEdit={() => setEditing(h.id)} />)}
-                </div>
+                <Collapsible key={group?.id ?? 'none'} storageKey={`habits:${group?.id ?? 'none'}`} title={path} count={hs.length}>
+                  <div className="stack-sm">
+                    {hs.map((h) => <HabitCard key={h.id} habit={h} logs={logsByHabit.get(h.id) ?? NONE} today={today} onEditValues={(d) => setEditDay({ habit: h, date: d })} onEdit={() => setEditing(h.id)} />)}
+                  </div>
+                </Collapsible>
               ))}
               <HabitsHeatmap habits={pool} today={today} locale={s.locale} weekStart={s.weekStart} />
             </>

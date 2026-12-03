@@ -1,4 +1,38 @@
+/* Phone tab bar: translucent surface, pill indicator behind the active icon, 48 px targets, safe-area aware.
+   Shell renders it only below 768 px; the media query keeps it hidden if markup and width ever disagree. */
 @media (max-width: 767px) {
-  .bottom-nav a { min-width: 0; padding: 0 2px; font-size: 10.5px; }
-  .bottom-nav a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bottom-nav {
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    position: fixed; inset: auto 0 0 0; z-index: 30;
+    height: calc(var(--bottom-nav-h) + var(--sa-bottom));
+    padding: 0 max(var(--sa-right), 4px) var(--sa-bottom) max(var(--sa-left), 4px);
+    background: var(--bar-bg);
+    -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+    border-top: 0.5px solid var(--bar-border);
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .bottom-nav { background: var(--surface); }
+  }
+  .bottom-nav a {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    min-width: 0; min-height: 48px; padding: 0 2px;
+    color: var(--text-secondary); text-decoration: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+  }
+  .bottom-nav .tab-icon {
+    display: grid; place-items: center; width: 54px; height: 30px; border-radius: var(--r-pill);
+    transition: background var(--dur) var(--ease), transform 120ms var(--ease);
+  }
+  .bottom-nav .tab-label {
+    max-width: 100%; font-size: 10.5px; font-weight: 600; letter-spacing: 0.005em; line-height: 1.1;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .bottom-nav a[aria-current='page'] { color: var(--accent-text); }
+  .bottom-nav a[aria-current='page'] .tab-icon { background: var(--accent-surface); }
+  .bottom-nav a:active .tab-icon { transform: scale(0.9); }
+  .bottom-nav a:focus-visible { outline: none; }
+  .bottom-nav a:focus-visible .tab-icon { outline: 2px solid var(--focus); outline-offset: 1px; }
+}
+@media (max-width: 359px) {
+  .bottom-nav .tab-icon { width: 44px; }
+  .bottom-nav .tab-label { font-size: 10px; }
 }

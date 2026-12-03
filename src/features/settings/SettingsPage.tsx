@@ -33,28 +33,40 @@ const TABS = [
   { path: '/settings/archive', label: 'Archiv' },
 ];
 
+/** Readable names for backup contents. */
+const TABLE_LABEL: Record<string, string> = {
+  settings: 'Einstellungen', days: 'Tagesplanung', projects: 'Projekte', tasks: 'Aufgaben', taskSeries: 'Aufgabenserien', reminders: 'Erinnerungen',
+  habitGroups: 'Gewohnheitsgruppen', habits: 'Gewohnheiten', habitLogs: 'Gewohnheitseinträge', noteFolders: 'Notizordner', notes: 'Notizen',
+  noteTemplates: 'Notizvorlagen', noteRevisions: 'Notizversionen', noteAttachments: 'Bilder & Skizzen', categories: 'Kategorien',
+  transactions: 'Buchungen', recurring: 'Wiederkehrende Zahlungen', planned: 'Geplante Zahlungen', budgets: 'Budgets', links: 'Verknüpfungen',
+};
+
 const SyncSettings = lazy(() => import('./SyncSettings'));
 const McpSettings = lazy(() => import('./McpSettings'));
 
 export default function SettingsPage() {
   const { pathname } = useLocation();
   return (
-    <div className="page page-narrow">
+    <div className="page settings-page">
       <PageHeader title={t.nav.settings} />
-      <nav className="tabs" aria-label="Einstellungsbereiche">{TABS.map((x) => <Link key={x.path} to={x.path} aria-current={pathname === x.path ? 'page' : undefined}>{x.label}</Link>)}</nav>
-      <Routes>
-        <Route index element={<General />} />
-        <Route path="sync" element={<Suspense fallback={null}><SyncSettings /></Suspense>} />
-        <Route path="mcp" element={<Suspense fallback={null}><McpSettings /></Suspense>} />
-        <Route path="backup" element={<BackupCenter />} />
-        <Route path="archive" element={<ArchiveView />} />
-      </Routes>
+      <div className="settings-layout">
+        <nav className="tabs" aria-label="Einstellungsbereiche">{TABS.map((x) => <Link key={x.path} to={x.path} aria-current={pathname === x.path ? 'page' : undefined}>{x.label}</Link>)}</nav>
+        <div className="settings-body">
+          <Routes>
+            <Route index element={<General />} />
+            <Route path="sync" element={<Suspense fallback={null}><SyncSettings /></Suspense>} />
+            <Route path="mcp" element={<Suspense fallback={null}><McpSettings /></Suspense>} />
+            <Route path="backup" element={<BackupCenter />} />
+            <Route path="archive" element={<ArchiveView />} />
+          </Routes>
+        </div>
+      </div>
     </div>
   );
 }
 
 function Section({ title, children, id }: { title: string; children: React.ReactNode; id: string }) {
-  return <section className="card stack" aria-labelledby={id}><h2 id={id} style={{ fontSize: 16 }}>{title}</h2>{children}</section>;
+  return <section className="card stack" aria-labelledby={id}><h2 id={id} className="card-title">{title}</h2>{children}</section>;
 }
 
 function General() {
@@ -292,7 +304,7 @@ function BackupCenter() {
           {report.ok && (
             <>
               <p className="label">Inhalt ({total(report.counts)} Datensätze)</p>
-              <dl className="kv small">{Object.entries(report.counts).filter(([, n]) => n > 0).map(([k, n]) => <Fragment key={k}><dt>{k}</dt><dd className="num">{n}</dd></Fragment>)}</dl>
+              <dl className="kv small">{Object.entries(report.counts).filter(([, n]) => n > 0).map(([k, n]) => <Fragment key={k}><dt>{TABLE_LABEL[k] ?? k}</dt><dd className="num">{n}</dd></Fragment>)}</dl>
               <Callout kind="warn">Modus: vollständiges Ersetzen. Alle aktuellen Daten in diesem Browser werden gelöscht und durch die Sicherung ersetzt. Schlägt etwas fehl, bleibt der bisherige Stand vollständig erhalten.</Callout>
             </>
           )}

@@ -6,6 +6,7 @@
 import { Marked, type TokenizerAndRendererExtension, type Tokens } from 'marked';
 import DOMPurify from 'dompurify';
 import { attachmentBaseName, isImageFileName, type LinkTarget, type WikiLink } from '../../domain/markdown';
+import { CALLOUT_LABEL } from './editor/callouts';
 
 export type Resolve = (link: Pick<WikiLink, 'target' | 'title'>) => LinkTarget | null;
 /** Object URL of a locally stored attachment, or null when it is not on this device. */
@@ -61,7 +62,6 @@ function makeMarked(resolve: Resolve) {
   return new Marked({ gfm: true, breaks: true }).use({ extensions: [embed, wikilink, highlight] });
 }
 
-const CALLOUT_LABEL: Record<string, string> = { note: 'Notiz', info: 'Info', tip: 'Tipp', hint: 'Tipp', important: 'Wichtig', warning: 'Achtung', caution: 'Achtung', danger: 'Gefahr', question: 'Frage', todo: 'Zu erledigen', quote: 'Zitat', example: 'Beispiel', success: 'Erledigt', abstract: 'Zusammenfassung', summary: 'Zusammenfassung' };
 
 /** Renders Markdown to safe HTML. Task checkboxes get `data-task` with their index in document order. */
 export function renderMarkdown(md: string, resolve: Resolve, attachmentUrl: AttachmentUrl = () => null): string {

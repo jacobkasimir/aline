@@ -6,9 +6,11 @@ import { ensureDefaultCategories } from '../../db/services/finance';
 import { installNoteTemplates, installStarterHabits, loadDemoData, STARTER_HABITS, STARTER_NOTE_TEMPLATES } from '../../db/services/starter';
 import { useToday } from '../../app/context';
 import { requestPersistence } from '../settings/storage';
+import { isNative } from '../../platform';
 
 export function Onboarding() {
   const today = useToday();
+  const native = isNative();
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
   const [habits, setHabits] = useState<string[]>([]);
@@ -51,8 +53,8 @@ export function Onboarding() {
           <ul className="list stack">
             <li className="row" style={{ alignItems: 'flex-start' }}><ShieldCheck size={20} color="var(--accent)" style={{ flex: 'none', marginTop: 2 }} /><div><strong>Deine Daten bleiben auf diesem Gerät.</strong><p className="muted small">Kein Konto, keine Analyse, keine Cloud. Aline sendet keine persönlichen Daten an externe Dienste.</p></div></li>
             <li className="row" style={{ alignItems: 'flex-start' }}><RefreshCcwDot size={20} color="var(--accent)" style={{ flex: 'none', marginTop: 2 }} /><div><strong>Synchronisierung ist optional.</strong><p className="muted small">Ohne eigenen Sync-Server bleiben die Daten auf jedem Gerät getrennt. Mit einem eigenen Server lassen sich Mac und Handy koppeln (Einstellungen → Synchronisierung & Geräte).</p></div></li>
-            <li className="row" style={{ alignItems: 'flex-start' }}><HardDrive size={20} color="var(--accent)" style={{ flex: 'none', marginTop: 2 }} /><div><strong>Sicherungen sind wichtig.</strong><p className="muted small">Browser-Speicher ist nicht garantiert dauerhaft. Wenn Website-Daten gelöscht werden, sind auch deine Einträge weg. Exportiere regelmäßig eine Sicherung.</p></div></li>
-            <li className="row" style={{ alignItems: 'flex-start' }}><Bell size={20} color="var(--accent)" style={{ flex: 'none', marginTop: 2 }} /><div><strong>Erinnerungen hängen von der Plattform ab.</strong><p className="muted small">Benachrichtigungen funktionieren nur, solange Aline geöffnet ist. Verlass dich bei Medikamenten oder anderen zeitkritischen Dingen nicht allein auf Aline.</p></div></li>
+            <li className="row" style={{ alignItems: 'flex-start' }}><HardDrive size={20} color="var(--accent)" style={{ flex: 'none', marginTop: 2 }} /><div><strong>Sicherungen sind wichtig.</strong><p className="muted small">{native ? 'Deine Einträge liegen nur in dieser App. Wenn du sie löschst oder das Gerät verlierst, sind sie weg. Exportiere regelmäßig eine Sicherung.' : 'Browser-Speicher ist nicht garantiert dauerhaft. Wenn Website-Daten gelöscht werden, sind auch deine Einträge weg. Exportiere regelmäßig eine Sicherung.'}</p></div></li>
+            <li className="row" style={{ alignItems: 'flex-start' }}><Bell size={20} color="var(--accent)" style={{ flex: 'none', marginTop: 2 }} /><div><strong>Erinnerungen hängen von der Plattform ab.</strong><p className="muted small">{native ? 'In der App kommen Benachrichtigungen auch bei geschlossener App, wenn du sie erlaubst. ' : 'Im Browser funktionieren Benachrichtigungen nur, solange Aline geöffnet ist. '}Verlass dich bei Medikamenten oder anderen zeitkritischen Dingen nicht allein auf Aline.</p></div></li>
           </ul>
           <div className="row"><span className="spacer" /><button className="btn btn-primary btn-lg" onClick={() => setStep(1)}>Weiter</button></div>
         </section>

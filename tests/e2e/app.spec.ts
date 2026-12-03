@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { strFromU8, unzipSync } from 'fflate';
 import { quickAddTask, skipOnboarding } from './helpers';
@@ -96,6 +96,28 @@ test('habits page: Habo-style calendar — tap checks, long press/right-click op
   await expect(card.locator('.hcell[data-today]')).toHaveAttribute('data-kind', 'inProgress');
 });
 
+/** The note as stored in IndexedDB (what survives a reload), read directly from the database. */
+async function storedNote(page: Page, id: string): Promise<{ title: string; body: string } | null> {
+  return page.evaluate(async (noteId) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('aline');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    try {
+      return await new Promise<{ title: string; body: string } | null>((resolve) => {
+        const get = db.transaction('notes').objectStore('notes').get(noteId);
+        get.onsuccess = () => resolve(get.result ? { title: get.result.title, body: get.result.body } : null);
+        get.onerror = () => resolve(null);
+      });
+    } finally {
+      db.close();
+    }
+  }, id);
+}
+
+const noteId = (page: Page) => new URL(page.url()).pathname.split('/').pop()!;
+
 test('notes: Markdown with properties and [[links]] to notes and tasks, sidebar explorer', async ({ page }) => {
   await quickAddTask(page, 'Steuer abgeben');
   await page.goto('/notes');
@@ -106,51 +128,96 @@ test('notes: Markdown with properties and [[links]] to notes and tasks, sidebar 
   await page.getByLabel('Name der Eigenschaft').fill('budget');
   await page.getByLabel('Name der Eigenschaft').blur();
   await page.getByLabel('Wert von budget').fill('1200 EUR');
-  const body = page.locator('#note-body');
+  const body = page.getByRole('textbox', { name: 'Inhalt (Markdown)' });
   await body.click();
-  await body.pressSequentially('## Plan\n- [ ] Angebot einholen\nSiehe [[Steu');
+  // Enter continues the checklist (like Apple Notes); Enter on the empty item ends it.
+  await body.pressSequentially('## Plan\n- [ ] Angebot einholen\n\nSiehe [[Steu');
   // Autocomplete offers the task; Enter inserts the link.
   await expect(page.getByRole('option', { name: /Steuer abgeben/ })).toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(body).toHaveValue('## Plan\n- [ ] Angebot einholen\nSiehe [[Steuer abgeben]]');
-  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible({ timeout: 5000 });
+  // Saved silently in the background: no status flicker, just the stored Markdown.
+  const id = noteId(page);
+  await expect.poll(async () => (await storedNote(page, id))?.body).toBe('## Plan\n- [ ] Angebot einholen\nSiehe [[Steuer abgeben]]');
+  await expect(page.getByText('Gespeichert', { exact: true })).toHaveCount(0);
   // The note shows up in the sidebar explorer.
   await expect(page.getByRole('region', { name: 'Notizen-Explorer' }).getByRole('link', { name: 'Projekt Alpha' })).toBeVisible();
   await page.reload();
   await expect(page.locator('#note-title')).toHaveValue('Projekt Alpha');
   await expect(page.getByLabel('Wert von budget')).toHaveValue('1200 EUR');
+  // Live preview: formatting shown, markup hidden; the checkbox toggles the source.
+  const editor = page.locator('.md-cm .cm-content');
+  await expect(editor.locator('.cm-md-h2')).toHaveText('Plan');
+  await expect(editor).not.toContainText('##');
+  await expect(editor).not.toContainText('[[');
+  await editor.getByRole('checkbox', { name: 'Aufgabe abhaken' }).click();
+  await expect.poll(async () => (await storedNote(page, id))?.body).toContain('- [x] Angebot einholen');
+  await expect(editor.getByRole('checkbox', { name: 'Aufgabe abhaken' })).toBeChecked();
+  // The caret's line shows the raw Markdown for editing.
+  await editor.getByText('Plan').click();
+  await expect(editor.locator('.cm-md-h2')).toHaveText('## Plan');
   // Read mode renders Markdown; the checkbox toggles the source; the link opens the task.
   await page.getByRole('button', { name: 'Lesen' }).click();
   await expect(page.getByRole('heading', { name: 'Plan' })).toBeVisible();
   await page.getByRole('checkbox', { name: 'Aufgabe abhaken' }).click();
-  await page.getByRole('button', { name: 'Bearbeiten' }).click();
-  await expect(page.locator('#note-body')).toHaveValue(/- \[x\] Angebot einholen/);
-  await page.getByRole('button', { name: 'Lesen' }).click();
+  await expect.poll(async () => (await storedNote(page, id))?.body).toContain('- [ ] Angebot einholen');
   await page.locator('.md-view').getByRole('link', { name: 'Steuer abgeben' }).click();
+  await expect(page).toHaveURL(/\/tasks\?task=/);
+  // A rendered link in the live preview opens on click, too.
+  await page.goBack();
+  await page.getByRole('button', { name: 'Bearbeiten' }).click();
+  await page.locator('.md-cm .cm-md-wikilink', { hasText: 'Steuer abgeben' }).click();
   await expect(page).toHaveURL(/\/tasks\?task=/);
 });
 
 test('notes: concurrent edit in another tab is detected, not overwritten', async ({ page, context }) => {
+  // Saving is silent: there must never be a "Leave site?" prompt.
+  page.on('dialog', (d) => { throw new Error(`Unexpected dialog: ${d.type()} ${d.message()}`); });
   await page.goto('/notes');
   await page.getByRole('button', { name: 'Notiz', exact: true }).click();
   await page.locator('#note-title').fill('Gemeinsam');
-  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible();
+  const id = noteId(page);
+  await expect.poll(async () => (await storedNote(page, id))?.title).toBe('Gemeinsam');
   const other = await context.newPage();
   await other.goto(page.url());
   await expect(other.locator('#note-title')).toHaveValue('Gemeinsam');
-  // Both tabs edit before either autosave fires (700 ms debounce): tab 1 saves first, tab 2 must detect the conflict.
+  // Both tabs edit before either autosave fires (400 ms debounce): tab 1 saves first, tab 2 must detect the conflict.
   await page.locator('#note-title').fill('Version A');
   await other.locator('#note-title').fill('Version B');
   await expect(other.getByText('an anderer Stelle geändert')).toBeVisible();
-  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible();
   // Nothing was silently overwritten: the stored title is still tab 1's.
+  await expect.poll(async () => (await storedNote(page, id))?.title).toBe('Version A');
   await page.reload();
   await expect(page.locator('#note-title')).toHaveValue('Version A');
   // Explicit resolution keeps B and preserves A as a revision.
   await other.getByRole('button', { name: 'Meine Version behalten' }).click();
-  await expect(other.getByText('Gespeichert', { exact: true })).toBeVisible();
+  await expect(other.getByText('an anderer Stelle geändert')).toHaveCount(0);
+  await expect.poll(async () => (await storedNote(page, id))?.title).toBe('Version B');
   await page.reload();
   await expect(page.locator('#note-title')).toHaveValue('Version B');
+});
+
+test('notes: typing is flushed when the page is hidden or reloaded, without a prompt', async ({ page }) => {
+  page.on('dialog', (d) => { throw new Error(`Unexpected dialog: ${d.type()} ${d.message()}`); });
+  await page.goto('/notes');
+  await page.getByRole('button', { name: 'Notiz', exact: true }).click();
+  await page.locator('#note-title').fill('Schnell');
+  const id = noteId(page);
+  const body = page.getByRole('textbox', { name: 'Inhalt (Markdown)' });
+  await body.click();
+  await body.pressSequentially('Erste Zeile');
+  // Hiding the app (switching apps on a phone) saves at once, without waiting for the debounce.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(async () => (await storedNote(page, id))?.body, { timeout: 2000 }).toBe('Erste Zeile');
+  // ⌘S saves instead of opening the browser's "Save page" dialog.
+  await page.reload();
+  await body.click();
+  await page.keyboard.press('End');
+  await body.pressSequentially(' und mehr');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect.poll(async () => (await storedNote(page, id))?.body, { timeout: 2000 }).toBe('Erste Zeile und mehr');
 });
 
 test('finance: exact decimal entry and totals', async ({ page }) => {
@@ -242,4 +309,184 @@ test('main navigation: every destination renders @mobile', async ({ page }) => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `horizontal overflow on ${path}`).toBeLessThanOrEqual(0);
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Touch gestures (src/ui/gestures). Synthetic touch pointer events, so they run in both projects;
+// tagged @mobile for the Pixel 7 project. Every gesture also has a button/menu alternative.
+// ---------------------------------------------------------------------------------------------
+
+/** Dispatches a touch pointer drag on the element (down → moves → up). */
+async function touchDrag(target: Locator, dx: number, dy = 0, opts: { steps?: number; holdMs?: number } = {}) {
+  const box = (await target.boundingBox())!;
+  await target.evaluate(async (el, { x, y, dx, dy, steps, holdMs }) => {
+    const fire = (type: string, cx: number, cy: number) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: cx, clientY: cy, button: 0, buttons: type === 'pointerup' ? 0 : 1 }));
+    fire('pointerdown', x, y);
+    if (holdMs) await new Promise((r) => setTimeout(r, holdMs));
+    for (let i = 1; i <= steps; i++) {
+      fire('pointermove', x + (dx * i) / steps, y + (dy * i) / steps);
+      await new Promise((r) => setTimeout(r, 16));
+    }
+    fire('pointerup', x + dx, y + dy);
+  }, { x: box.x + box.width / 2, y: box.y + box.height / 2, dx, dy, steps: opts.steps ?? 12, holdMs: opts.holdMs ?? 0 });
+}
+
+const swipeFront = (row: Locator) => row.locator('.swipe-front');
+
+test('gestures: swipe right completes a task, undo restores it @mobile', async ({ page }) => {
+  await quickAddTask(page, 'Wischen erledigen heute');
+  await page.goto('/tasks?view=today');
+  const row = page.locator('.list-row', { hasText: 'Wischen erledigen' });
+  await touchDrag(swipeFront(row), 220);
+  await expect(row).toHaveCount(0);
+  await page.getByRole('status').filter({ hasText: 'erledigt' }).getByRole('button', { name: 'Rückgängig' }).click();
+  await expect(row).toBeVisible();
+});
+
+test('gestures: swipe left reveals Bearbeiten / Auf morgen / Löschen; snooze has undo @mobile', async ({ page }) => {
+  await quickAddTask(page, 'Verschiebbar heute');
+  await page.goto('/tasks?view=today');
+  const row = page.locator('.list-row', { hasText: 'Verschiebbar' });
+  await touchDrag(swipeFront(row), -160);
+  await expect(row).toHaveAttribute('data-open', 'true');
+  await expect(row.getByRole('button', { name: 'Bearbeiten' })).toBeVisible();
+  await row.getByRole('button', { name: 'Auf morgen' }).click();
+  await expect(row).toHaveCount(0);
+  await page.goto('/tasks?view=upcoming');
+  await expect(page.locator('.list-row', { hasText: 'Verschiebbar' })).toContainText('morgen');
+});
+
+test('gestures: full left swipe deletes with undo @mobile', async ({ page }) => {
+  await quickAddTask(page, 'Weg damit heute');
+  await page.goto('/tasks?view=today');
+  const row = page.locator('.list-row', { hasText: 'Weg damit' });
+  const width = (await row.boundingBox())!.width;
+  await touchDrag(swipeFront(row), -(width * 0.9));
+  await expect(row).toHaveCount(0);
+  await page.getByRole('button', { name: 'Rückgängig' }).click();
+  await expect(row).toBeVisible();
+});
+
+test('gestures: vertical drag on a task row never opens actions (axis lock) @mobile', async ({ page }) => {
+  await quickAddTask(page, 'Nur scrollen heute');
+  await page.goto('/tasks?view=today');
+  const row = page.locator('.list-row', { hasText: 'Nur scrollen' });
+  await touchDrag(swipeFront(row), 14, 120);
+  await expect(row).not.toHaveAttribute('data-open', 'true');
+  await expect(row).not.toHaveAttribute('data-swipe', /.+/);
+  await expect(row.getByRole('checkbox')).not.toBeChecked();
+});
+
+test('gestures: long press on a task opens the action sheet @mobile', async ({ page }) => {
+  await quickAddTask(page, 'Lange drücken heute');
+  await page.goto('/tasks?view=today');
+  const row = page.locator('.list-row', { hasText: 'Lange drücken' });
+  await touchDrag(swipeFront(row), 0, 0, { steps: 1, holdMs: 600 });
+  const sheet = page.locator('.dialog.action-sheet');
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: 'Auf morgen verschieben' }).click();
+  await expect(row).toHaveCount(0);
+});
+
+test('gestures: task month calendar swipes to the next month, buttons still work @mobile', async ({ page }) => {
+  await page.goto('/tasks?layout=calendar');
+  const title = page.locator('main h2[aria-live="polite"]');
+  const before = await title.textContent();
+  await touchDrag(page.locator('.cal'), -200);
+  await expect(title).not.toHaveText(before!);
+  await page.getByRole('button', { name: 'Vorheriger Monat' }).click();
+  await expect(title).toHaveText(before!);
+});
+
+test('gestures: habit calendar swipes to the previous week and not into the future @mobile', async ({ page }) => {
+  await page.getByRole('button', { name: 'Schnell erfassen' }).first().click();
+  await page.getByRole('tab', { name: /Gewohnheit/ }).click();
+  await page.locator('#qa-title').fill('Joggen');
+  await page.keyboard.press('Enter');
+  await page.goto('/habits');
+  const card = page.locator('.hcard', { hasText: 'Joggen' });
+  const period = card.locator('.hcard-period');
+  const thisWeek = await period.textContent();
+  await touchDrag(card.locator('.hcal'), -200); // next: blocked, still this week
+  await expect(period).toHaveText(thisWeek!);
+  await touchDrag(card.locator('.hcal'), 200);
+  await expect(period).not.toHaveText(thisWeek!);
+  await card.getByRole('button', { name: 'Nächste Woche' }).click();
+  await expect(period).toHaveText(thisWeek!);
+  // Long press on the header opens the editor.
+  await touchDrag(card.locator('.hcard-head'), 0, 0, { steps: 1, holdMs: 600 });
+  await expect(page.locator('#h-name')).toHaveValue('Joggen');
+});
+
+test('gestures: numeric habit value slider with live value and keyboard steps @mobile', async ({ page }) => {
+  await page.goto('/habits');
+  await page.getByRole('button', { name: 'Gewohnheit', exact: true }).click();
+  await page.locator('#h-name').fill('Wasser');
+  await page.getByRole('radio', { name: /Zielwert/ }).check();
+  await page.locator('#h-unit').fill('Gläser');
+  await page.locator('#h-target').fill('8');
+  await page.locator('#h-target').press('Tab');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  const card = page.locator('.hcard', { hasText: 'Wasser' });
+  await card.locator('.hcell[data-today]').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /eintragen/ }).click();
+  const slider = page.getByRole('slider', { name: /Schieberegler/ });
+  await expect(slider).toHaveAttribute('max', '16');
+  // The dialog moves focus to itself one frame after opening; focus the slider only after that.
+  await expect(page.locator('.dialog')).toBeFocused();
+  await slider.focus();
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveAttribute('aria-valuetext', /8 Gläser von 8 Gläser/);
+  await expect(page.locator('.dialog input.num').first()).toHaveValue('8');
+});
+
+test('gestures: finance overview swipes between months @mobile', async ({ page }) => {
+  await page.goto('/finance');
+  const title = page.locator('main h2[aria-live="polite"]').first();
+  const before = await title.textContent();
+  await touchDrag(page.locator('.gx-period').first(), 220);
+  await expect(title).not.toHaveText(before!);
+  await page.getByRole('button', { name: 'Aktuell' }).click();
+  await expect(title).toHaveText(before!);
+});
+
+/** Writes a task straight into the local database (quick capture cannot create past due dates). */
+async function addTaskDirect(page: Page, title: string, dueDate: string) {
+  await page.evaluate(({ title, dueDate }) => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('aline');
+    open.onsuccess = () => {
+      const tx = open.result.transaction('tasks', 'readwrite');
+      const ts = Date.now();
+      tx.objectStore('tasks').put({ id: `e2e-${ts}`, title, description: '', status: 'open', priority: 'medium', dueDate, projectId: null, tags: [], checklist: [], order: ts, createdAt: ts, updatedAt: ts });
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+    open.onerror = () => reject(open.error);
+  }), { title, dueDate });
+}
+
+test('gestures: collapsible overdue group on Today tasks @mobile', async ({ page }) => {
+  const yesterday = new Date(Date.now() - 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+  await addTaskDirect(page, 'Alt gestern', yesterday);
+  await quickAddTask(page, 'Neu heute');
+  await page.goto('/tasks?view=today');
+  const toggle = page.getByRole('button', { name: /Überfällig/ });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.list-row', { hasText: 'Alt' })).toBeHidden();
+  await page.reload(); // remembered per device
+  await expect(page.getByRole('button', { name: /Überfällig/ })).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: /Überfällig/ }).press('Enter');
+  await expect(page.locator('.list-row', { hasText: 'Alt' })).toBeVisible();
+});
+
+test('gestures: today habits day switcher (buttons and swipe) @mobile', async ({ page }) => {
+  const habits = page.locator('section[aria-labelledby="w-habits"]');
+  await habits.getByRole('button', { name: 'Vorheriger Tag' }).click();
+  await expect(habits.locator('.today-habit-day')).toHaveText('Gestern');
+  await habits.getByRole('button', { name: 'Heute', exact: true }).click();
+  await expect(habits.locator('.today-habit-day')).toHaveText('Heute');
+  await touchDrag(habits.locator('.gx-period'), 200);
+  await expect(habits.locator('.today-habit-day')).toHaveText('Gestern');
 });

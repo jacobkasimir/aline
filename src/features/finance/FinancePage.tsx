@@ -20,6 +20,7 @@ import { PromptDialog } from '../../ui/PromptDialog';
 import { RecurrenceEditor, describeRule } from '../../ui/RecurrenceEditor';
 import { useToast } from '../../ui/Toast';
 import { t } from '../../i18n/de';
+import { PERIOD_SWIPE_CLASS, usePeriodSwipe } from '../../ui/gestures';
 import { TxEditor } from './TxEditor';
 import { transactionsCsv } from './csvExport';
 import { downloadFile } from '../settings/storage';
@@ -81,6 +82,8 @@ function Overview() {
   const budgets = useLiveQuery(() => db.budgets.where('month').equals(anchor).toArray(), [anchor]) ?? [];
   const cats = useCategories();
   const fmt = (v: number, c = s.currency) => formatMoney(v, c, s.locale);
+  // Swipe left/right over the overview = the ‹ › buttons.
+  const period = usePeriodSwipe<HTMLDivElement>({ onPrev: () => setAnchor((a) => addMonthKey(a, mode === 'month' ? -1 : -12)), onNext: () => setAnchor((a) => addMonthKey(a, mode === 'month' ? 1 : 12)) });
   if (!txs) return null;
   const totals = totalsByCurrency(txs);
   const currencies = totals.length ? totals.map((x) => x.currency) : [s.currency];
@@ -97,11 +100,12 @@ function Overview() {
     <div className="stack-lg">
       <div className="row-wrap">
         <Segmented label="Zeitraum" value={mode} onChange={setMode} options={[{ value: 'month', label: 'Monat' }, { value: 'year', label: 'Jahr' }]} />
-        <button className="icon-btn" aria-label="Vorheriger Zeitraum" onClick={() => setAnchor(addMonthKey(anchor, mode === 'month' ? -1 : -12))}><ChevronLeft size={18} /></button>
+        <button className="icon-btn" aria-label="Vorheriger Zeitraum" onClick={() => period.go(-1)}><ChevronLeft size={18} /></button>
         <h2 aria-live="polite" style={{ minWidth: 150, textAlign: 'center' }}>{label}</h2>
-        <button className="icon-btn" aria-label="Nächster Zeitraum" onClick={() => setAnchor(addMonthKey(anchor, mode === 'month' ? 1 : 12))}><ChevronRight size={18} /></button>
+        <button className="icon-btn" aria-label="Nächster Zeitraum" onClick={() => period.go(1)}><ChevronRight size={18} /></button>
         {anchor !== monthKey(today) && <button className="btn btn-sm" onClick={() => setAnchor(monthKey(today))}>Aktuell</button>}
       </div>
+      <div ref={period.ref} className={`stack-lg ${PERIOD_SWIPE_CLASS}`} {...period.handlers}>
 
       {currencies.map((c) => {
         const tt = totals.find((x) => x.currency === c) ?? { income: 0, expense: 0, net: 0 };
@@ -142,6 +146,7 @@ function Overview() {
           {usage.length === 0 ? <p className="small muted">Für diesen Monat sind keine Budgets festgelegt.</p> : <BudgetBars usage={usage} cats={cats} />}
         </section>
       )}
+      </div>
     </div>
   );
 }
@@ -194,6 +199,7 @@ function Transactions() {
     for (const x of filtered) m.set(x.date, [...(m.get(x.date) ?? []), x]);
     return [...m.entries()];
   }, [filtered]);
+  const period = usePeriodSwipe<HTMLDivElement>({ enabled: mode !== 'all', onPrev: () => setAnchor((a) => addMonthKey(a, mode === 'month' ? -1 : -12)), onNext: () => setAnchor((a) => addMonthKey(a, mode === 'month' ? 1 : 12)) });
   const setTx = (id: string | null) => {
     const n = new URLSearchParams(params);
     if (id) n.set('tx', id);
@@ -206,9 +212,9 @@ function Transactions() {
       <div className="row-wrap">
         <Segmented label="Zeitraum" value={mode} onChange={setMode} options={[{ value: 'month', label: 'Monat' }, { value: 'year', label: 'Jahr' }, { value: 'all', label: 'Alle' }]} />
         {mode !== 'all' && <>
-          <button className="icon-btn" aria-label="Zurück" onClick={() => setAnchor(addMonthKey(anchor, mode === 'month' ? -1 : -12))}><ChevronLeft size={18} /></button>
+          <button className="icon-btn" aria-label="Zurück" onClick={() => period.go(-1)}><ChevronLeft size={18} /></button>
           <span aria-live="polite" style={{ minWidth: 130, textAlign: 'center', fontWeight: 600 }}>{mode === 'month' ? formatDateKey(`${anchor}-01`, s.locale, { month: 'long', year: 'numeric' }) : anchor.slice(0, 4)}</span>
-          <button className="icon-btn" aria-label="Weiter" onClick={() => setAnchor(addMonthKey(anchor, mode === 'month' ? 1 : 12))}><ChevronRight size={18} /></button>
+          <button className="icon-btn" aria-label="Weiter" onClick={() => period.go(1)}><ChevronRight size={18} /></button>
         </>}
         <span className="spacer" />
         <button className="btn" onClick={() => setExportOpen(true)} disabled={!filtered.length}><Download size={15} /> CSV</button>
@@ -219,6 +225,7 @@ function Transactions() {
         <select className="select" style={{ flex: '1 1 160px' }} aria-label="Kategorie" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Alle Kategorien</option><option value="__none">Ohne Kategorie</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
       </div>
       {totals.length > 0 && <p className="small muted num">{totals.map((x) => <span key={x.currency} style={{ marginRight: 16 }}>{x.currency}: <Money>+{formatMoney(x.income, x.currency, s.locale)}</Money> / <Money>−{formatMoney(x.expense, x.currency, s.locale)}</Money></span>)} · {filtered.length} Buchungen</p>}
+      <div ref={period.ref} className={PERIOD_SWIPE_CLASS} {...period.handlers}>
       {txs === undefined ? null : filtered.length === 0 ? (
         <div className="card"><EmptyState icon={<Wallet size={20} />} title={q || cat || type !== 'all' ? 'Keine passenden Buchungen' : 'Keine Buchungen in diesem Zeitraum'}>Erfasse Einnahmen und Ausgaben manuell — Beträge werden exakt in Cent gespeichert.</EmptyState></div>
       ) : (
@@ -241,6 +248,7 @@ function Transactions() {
           ))}
         </div>
       )}
+      </div>
       <TxEditor open={!!openTx} txId={openTx} onClose={() => setTx(null)} />
       <Dialog open={exportOpen} onClose={() => setExportOpen(false)} title="Buchungen als CSV exportieren" footer={<button className="btn" onClick={() => setExportOpen(false)}>{t.common.close}</button>}>
         <p className="small muted">Exportiert die {filtered.length} aktuell gefilterten Buchungen. Spalten: date (JJJJ-MM-TT), type, title, category, amount, currency, payment_method, notes, recurring, id. Texte, die mit =, +, − oder @ beginnen, werden gegen Formel-Ausführung geschützt.</p>
@@ -429,17 +437,18 @@ function Budgets() {
   const [editing, setEditing] = useState<{ categoryId: string | null } | null>(null);
   const usage = budgetUsage(budgets, txs, month);
   const has = (cid: string | null) => budgets.some((b) => b.categoryId === cid && b.currency === s.currency);
+  const period = usePeriodSwipe<HTMLElement>({ onPrev: () => setMonth((m) => addMonthKey(m, -1)), onNext: () => setMonth((m) => addMonthKey(m, 1)) });
   return (
     <div className="stack-lg">
       <div className="row-wrap">
-        <button className="icon-btn" aria-label="Vorheriger Monat" onClick={() => setMonth(addMonthKey(month, -1))}><ChevronLeft size={18} /></button>
+        <button className="icon-btn" aria-label="Vorheriger Monat" onClick={() => period.go(-1)}><ChevronLeft size={18} /></button>
         <h2 aria-live="polite" style={{ minWidth: 160, textAlign: 'center' }}>{formatDateKey(`${month}-01`, s.locale, { month: 'long', year: 'numeric' })}</h2>
-        <button className="icon-btn" aria-label="Nächster Monat" onClick={() => setMonth(addMonthKey(month, 1))}><ChevronRight size={18} /></button>
+        <button className="icon-btn" aria-label="Nächster Monat" onClick={() => period.go(1)}><ChevronRight size={18} /></button>
         <span className="spacer" />
         {budgets.length === 0 && <button className="btn" onClick={async () => { const n = await carryBudgets(month); toast(n ? `${n} Budgets aus dem Vormonat übernommen` : 'Im Vormonat gibt es keine Budgets'); }}>Aus Vormonat übernehmen</button>}
       </div>
       <label className="check small"><input type="checkbox" checked={s.budgetAutoCarry} onChange={(e) => updateSettings({ budgetAutoCarry: e.target.checked })} /> Budgets automatisch in neue Monate übernehmen (wenn dort noch keine festgelegt sind)</label>
-      <section className="card">
+      <section ref={period.ref} className={`card ${PERIOD_SWIPE_CLASS}`} {...period.handlers}>
         {usage.length === 0 ? <p className="small muted">Noch keine Budgets für diesen Monat. Die Ausgaben werden immer direkt aus deinen Buchungen berechnet; das Gesamtbudget zählt alle Ausgaben — nicht die Summe der Kategorienbudgets.</p> : <BudgetBars usage={usage} cats={cats} />}
       </section>
       <section>

@@ -23,6 +23,7 @@ import { Menu } from '../../ui/Menu';
 import { Dialog } from '../../ui/Dialog';
 import { useToast } from '../../ui/Toast';
 import { t } from '../../i18n/de';
+import { PERIOD_SWIPE_CLASS, useLongPress, usePeriodSwipe, withViewTransition } from '../../ui/gestures';
 
 type View = 'week' | 'month';
 type Cell = 'done' | 'failed' | 'skipped' | 'progress' | 'inProgress' | 'missed' | 'empty' | 'off' | 'future';
@@ -78,7 +79,7 @@ export function HabitCard({ habit, logs, today, onEditValues, onEdit }: { habit:
   const pm = primaryMetric(habit);
 
   const setView = (v: View) => {
-    setViewState(v);
+    withViewTransition(() => setViewState(v));
     saveView(habit.id, v);
   };
 
@@ -125,12 +126,16 @@ export function HabitCard({ habit, logs, today, onEditValues, onEdit }: { habit:
     : formatDateKey(`${monthKey(anchor)}-01`, s.locale, { month: 'long', year: 'numeric' });
   const canForward = view === 'week' ? addDays(days[6]!, 1) <= today : `${addMonthKey(monthKey(anchor), 1)}-01` <= today;
   const step = (dir: 1 | -1) => setAnchor(view === 'week' ? addDays(anchor, 7 * dir) : `${addMonthKey(monthKey(anchor), dir)}-01`);
+  // Swipe on the calendar = the ‹ › buttons (which play the same slide animation).
+  const period = usePeriodSwipe<HTMLDivElement>({ onPrev: () => step(-1), onNext: () => step(1), canNext: canForward });
+  // Long press on the header (touch) or the context-menu key opens the editor; right click stays native.
+  const headPress = useLongPress(() => onEdit(), { contextMenu: false });
   const streakWarn = stats.graceActive;
   const names = weekdayNames(s.locale, s.weekStart, 'narrow');
 
   return (
     <article className="hcard" aria-labelledby={`hc-${habit.id}`}>
-      <header className="hcard-head">
+      <header className="hcard-head" {...headPress}>
         <HabitIcon name={habit.icon} color={habit.color} />
         <div className="hcard-title">
           <Link to={`/habits/${habit.id}`} id={`hc-${habit.id}`} className="hcard-name">{habit.name}</Link>
@@ -151,13 +156,13 @@ export function HabitCard({ habit, logs, today, onEditValues, onEdit }: { habit:
       </header>
 
       <div className="hcard-nav">
-        <button type="button" className="icon-btn icon-btn-sm" aria-label={view === 'week' ? 'Vorherige Woche' : 'Vorheriger Monat'} onClick={() => step(-1)}><ChevronLeft size={16} /></button>
+        <button type="button" className="icon-btn icon-btn-sm" aria-label={view === 'week' ? 'Vorherige Woche' : 'Vorheriger Monat'} onClick={() => period.go(-1)}><ChevronLeft size={16} /></button>
         <span className="hcard-period" aria-live="polite">{periodLabel}</span>
-        <button type="button" className="icon-btn icon-btn-sm" aria-label={view === 'week' ? 'Nächste Woche' : 'Nächster Monat'} disabled={!canForward} onClick={() => step(1)}><ChevronRight size={16} /></button>
+        <button type="button" className="icon-btn icon-btn-sm" aria-label={view === 'week' ? 'Nächste Woche' : 'Nächster Monat'} disabled={!canForward} onClick={() => period.go(1)}><ChevronRight size={16} /></button>
         {(view === 'week' ? !days.includes(today) : monthKey(anchor) !== monthKey(today)) && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAnchor(today)}>{t.common.today}</button>}
       </div>
 
-      <div className={`hcal hcal-${view}`} role="grid" aria-label={`Kalender ${habit.name}, ${periodLabel}`}>
+      <div ref={period.ref} className={`hcal hcal-${view} ${PERIOD_SWIPE_CLASS}`} role="grid" aria-label={`Kalender ${habit.name}, ${periodLabel}`} {...period.handlers}>
         <div className="hcal-row" role="row">{names.map((n, i) => <span key={i} className="hcal-head" role="columnheader">{n}</span>)}</div>
         {Array.from({ length: days.length / 7 }, (_, w) => (
           <div className="hcal-row" role="row" key={w}>

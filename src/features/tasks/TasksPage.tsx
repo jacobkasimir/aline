@@ -1,13 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Archive, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, FolderPlus, Inbox, List, Plus, Sun, CalendarRange, Layers } from 'lucide-react';
 import { db } from '../../db/db';
 import { NONE } from '../../ui/empty';
 import type { Priority, Task, TaskProject } from '../../db/types';
-import { createProject, deleteProject, moveProject, setTaskStatus, updateProject, updateTask, allTags, deleteTasks, restoreTasks } from '../../db/services/tasks';
+import { createProject, deleteProject, moveProject, updateProject, updateTask, allTags } from '../../db/services/tasks';
 import { applyFilter, isOverdue, matchesView, sortTasks, type TaskSort, type TaskView } from '../../domain/tasks';
-import { addDays, addMonthKey, formatDateKey, monthGrid, monthKey, startOfWeek, weekdayNames } from '../../domain/dates';
+import { addDays, addMonthKey, formatDateKey, formatRelativeDay, monthGrid, monthKey, startOfWeek, weekdayNames } from '../../domain/dates';
 import { useSettings, useToday, nowWallTime } from '../../app/context';
 import { EmptyState, PageHeader, Segmented } from '../../ui/Basics';
 import { Menu, type MenuEntry } from '../../ui/Menu';
@@ -17,6 +17,47 @@ import { useToast } from '../../ui/Toast';
 import { t } from '../../i18n/de';
 import { TaskEditor, PRIORITIES } from './TaskEditor';
 import { TaskRow } from './TaskRow';
+import { useTaskActions } from './taskActions';
+import { canSnooze } from './snooze';
+import { Collapsible, PERIOD_SWIPE_CLASS, usePeriodSwipe, withViewTransition } from '../../ui/gestures';
+
+/** True once the list has been on screen for a moment: only rows added later play the enter animation. */
+function useListReady(): boolean {
+  const ready = useRef(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => { ready.current = true; }, 400);
+    return () => window.clearTimeout(id);
+  }, []);
+  return ready.current;
+}
+
+interface TaskGroup { key: string; title: string; tasks: Task[]; tone?: 'overdue' }
+
+/** Sections for the list: today → Überfällig/Heute, all → by project, upcoming (by due) → by date. */
+export function taskGroups(visible: Task[], view: TaskView, sort: TaskSort, today: string, projects: TaskProject[], dayLabel: (d: string) => string): TaskGroup[] | null {
+  if (view === 'today') {
+    const overdue = visible.filter((x) => isOverdue(x, today));
+    if (!overdue.length) return null;
+    const rest = visible.filter((x) => !isOverdue(x, today));
+    return [{ key: 'overdue', title: 'Überfällig', tasks: overdue, tone: 'overdue' as const }, ...(rest.length ? [{ key: 'today', title: 'Heute', tasks: rest }] : [])];
+  }
+  if (view === 'all') {
+    const out: TaskGroup[] = [];
+    const inbox = visible.filter((x) => !x.projectId || !projects.some((p) => p.id === x.projectId));
+    if (inbox.length) out.push({ key: 'inbox', title: t.taskView.inbox, tasks: inbox });
+    for (const p of projects) {
+      const xs = visible.filter((x) => x.projectId === p.id);
+      if (xs.length) out.push({ key: `p:${p.id}`, title: p.name, tasks: xs });
+    }
+    return out.length > 1 ? out : null;
+  }
+  if (view === 'upcoming' && sort === 'due') {
+    const m = new Map<string, Task[]>();
+    for (const x of visible) if (x.dueDate) m.set(x.dueDate, [...(m.get(x.dueDate) ?? []), x]);
+    return [...m.entries()].map(([d, xs]) => ({ key: `d:${d}`, title: dayLabel(d), tasks: xs }));
+  }
+  return null;
+}
 
 const VIEWS: { id: TaskView; icon: typeof Inbox }[] = [
   { id: 'inbox', icon: Inbox },
@@ -53,11 +94,16 @@ export default function TasksPage() {
   const tagList = useMemo(() => allTags(tasks ?? []), [tasks]);
   const nowTime = nowWallTime();
 
+  const actions = useTaskActions(today);
+  const listReady = useListReady();
   const setParam = (k: string, v: string | null) => {
     const next = new URLSearchParams(params);
     if (v === null) next.delete(k);
     else next.set(k, v);
-    setParams(next, { replace: k === 'task' ? false : true });
+    const apply = () => setParams(next, { replace: k === 'task' ? false : true });
+    // Switching view or layout cross-fades (View Transitions API where supported).
+    if (k === 'view' || k === 'layout') withViewTransition(apply);
+    else apply();
   };
 
   const weekEnd = addDays(startOfWeek(today, s.weekStart), 6);
@@ -79,21 +125,21 @@ export default function TasksPage() {
 
   const taskMenu = (task: Task): MenuEntry[] => [
     ...(task.status === 'open' && task.dueDate !== today ? [{ label: 'Auf heute verschieben', onSelect: () => updateTask(task.id, { dueDate: today }) }] : []),
-    ...(task.status === 'open' ? [{ label: 'Auf morgen verschieben', onSelect: () => updateTask(task.id, { dueDate: addDays(today, 1) }) }] : []),
-    { label: task.status === 'done' ? 'Wieder öffnen' : 'Erledigen', onSelect: () => setTaskStatus(task.id, task.status !== 'done') },
+    ...(canSnooze(task, today) ? [{ label: 'Auf morgen verschieben', onSelect: () => void actions.snooze(task) }] : []),
+    { label: task.status === 'done' ? 'Wieder öffnen' : 'Erledigen', onSelect: () => void actions.setDone(task, task.status !== 'done') },
+    { label: `${t.common.edit} …`, onSelect: () => setParam('task', task.id) },
     { separator: true },
     { heading: 'Verschieben nach' },
     { label: t.taskView.inbox, disabled: task.projectId === null, onSelect: () => updateTask(task.id, { projectId: null }) },
     ...projects.filter((p) => !p.archived).map((p) => ({ label: p.name, disabled: task.projectId === p.id, onSelect: () => updateTask(task.id, { projectId: p.id }) })),
     { separator: true },
-    { label: t.common.delete, danger: true, onSelect: async () => { const snap = await deleteTasks([task.id]); toast('Aufgabe gelöscht', { undo: () => restoreTasks(snap) }); } },
+    { label: t.common.delete, danger: true, onSelect: () => void actions.remove(task) },
   ];
 
-  const overdue = view === 'today' ? visible.filter((x) => isOverdue(x, today)) : [];
-  const rest = view === 'today' ? visible.filter((x) => !isOverdue(x, today)) : visible;
-  const focusIds = new Set(focus?.focusTaskIds ?? []);
+  const groups = taskGroups(visible, view, sort, today, projects, (d) => formatRelativeDay(d, today, s.locale));
+  const focusIds = new Set([...(focus?.focusTaskIds ?? []), ...(focus?.mainTaskId ? [focus.mainTaskId] : [])]);
   const row = (task: Task) => (
-    <TaskRow key={task.id} task={task} today={today} nowTime={nowTime} locale={s.locale} project={task.projectId ? projectMap.get(task.projectId) : undefined} onOpen={() => setParam('task', task.id)} menu={taskMenu(task)} focused={focusIds.has(task.id)} />
+    <TaskRow key={task.id} task={task} today={today} nowTime={nowTime} locale={s.locale} project={task.projectId ? projectMap.get(task.projectId) : undefined} onOpen={() => setParam('task', task.id)} menu={taskMenu(task)} focused={focusIds.has(task.id)} enter={listReady} />
   );
 
   const viewSelect = (
@@ -191,19 +237,13 @@ export default function TasksPage() {
               </div>
             ) : (
               <div className="stack">
-                {overdue.length > 0 && (
-                  <div>
-                    <div className="group-label overdue">Überfällig · {overdue.length}</div>
-                    <ul className="list card card-flush">{overdue.map(row)}</ul>
-                    <p className="xs muted" style={{ marginTop: 6 }}>Überfällige Aufgaben werden nie automatisch verschoben. Nutze das Aktionsmenü, um sie neu zu planen, oder erledige sie.</p>
-                  </div>
-                )}
-                {rest.length > 0 && (
-                  <div>
-                    {overdue.length > 0 && <div className="group-label">Heute</div>}
-                    <ul className="list card card-flush">{rest.map(row)}</ul>
-                  </div>
-                )}
+                {groups ? groups.map((g) => (
+                  <Collapsible key={g.key} storageKey={`tasks:${view.startsWith('project:') ? 'project' : view}:${g.key}`} title={g.title} count={g.tasks.length} labelClassName={g.tone === 'overdue' ? 'overdue' : ''}>
+                    <ul className="list card card-flush">{g.tasks.map(row)}</ul>
+                    {g.tone === 'overdue' && <p className="xs muted" style={{ marginTop: 6 }}>Überfällige Aufgaben werden nie automatisch verschoben. Nutze das Aktionsmenü (oder wische nach links), um sie neu zu planen, oder erledige sie.</p>}
+                  </Collapsible>
+                )) : <ul className="list card card-flush">{visible.map(row)}</ul>}
+                <p className="xs muted show-mobile">Wischen: nach rechts erledigen, nach links bearbeiten, verschieben oder löschen · Lange drücken: alle Aktionen</p>
               </div>
             )}
           </section>
@@ -257,15 +297,17 @@ function TaskCalendar({ tasks, today, weekStart, locale, onOpen }: { tasks: Task
     return m;
   }, [tasks]);
   const names = weekdayNames(locale, weekStart, 'short');
+  // Swipe left/right on the grid changes the month; the arrow buttons stay and animate the same way.
+  const period = usePeriodSwipe<HTMLDivElement>({ onPrev: () => setMonth((m) => addMonthKey(m, -1)), onNext: () => setMonth((m) => addMonthKey(m, 1)) });
   return (
     <div className="stack">
       <div className="row-wrap">
-        <button type="button" className="icon-btn" aria-label="Vorheriger Monat" onClick={() => setMonth(addMonthKey(month, -1))}><ChevronLeft size={18} /></button>
+        <button type="button" className="icon-btn" aria-label="Vorheriger Monat" onClick={() => period.go(-1)}><ChevronLeft size={18} /></button>
         <h2 style={{ minWidth: 150, textAlign: 'center' }} aria-live="polite">{formatDateKey(`${month}-01`, locale, { month: 'long', year: 'numeric' })}</h2>
-        <button type="button" className="icon-btn" aria-label="Nächster Monat" onClick={() => setMonth(addMonthKey(month, 1))}><ChevronRight size={18} /></button>
+        <button type="button" className="icon-btn" aria-label="Nächster Monat" onClick={() => period.go(1)}><ChevronRight size={18} /></button>
         <button type="button" className="btn btn-sm" onClick={() => setMonth(monthKey(today))}>{t.common.today}</button>
       </div>
-      <div className="cal" role="grid" aria-label="Aufgabenkalender">
+      <div ref={period.ref} className={`cal ${PERIOD_SWIPE_CLASS}`} role="grid" aria-label="Aufgabenkalender" {...period.handlers}>
         {names.map((n) => <div key={n} className="cal-head" role="columnheader">{n}</div>)}
         {days.map((d) => {
           const items = byDate.get(d) ?? [];

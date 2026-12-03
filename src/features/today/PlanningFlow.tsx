@@ -12,7 +12,7 @@ import { dueAt } from '../../domain/reminders';
 const STEPS = ['Überfälliges', 'Fokus', 'Gewohnheiten', 'Erinnerungen'];
 
 /** Optional, short daily planning flow. Every step can be skipped. */
-export function PlanningFlow({ open, onClose, onPickFocus }: { open: boolean; onClose: () => void; onPickFocus: () => void }) {
+export function PlanningFlow({ open, onClose, onPickFocus, onPickMain }: { open: boolean; onClose: () => void; onPickFocus: () => void; onPickMain?: () => void }) {
   const s = useSettings();
   const today = useToday();
   const now = useNow(60_000);
@@ -52,8 +52,11 @@ export function PlanningFlow({ open, onClose, onPickFocus }: { open: boolean; on
       ))}
       {step === 1 && (
         <div className="stack">
-          <p className="muted">Du hast {day?.focusTaskIds.length ?? 0} von 3 Fokus-Aufgaben gewählt.</p>
-          <button className="btn" style={{ alignSelf: 'flex-start' }} onClick={onPickFocus}>Fokus-Aufgaben wählen …</button>
+          <p className="muted">Du hast {day?.focusTaskIds.filter((id) => id !== day.mainTaskId).length ?? 0} von 3 weiteren Fokus-Aufgaben gewählt.</p>
+          <div className="row">
+            {onPickMain && <button className="btn" onClick={onPickMain}>Aufgabe des Tages wählen …</button>}
+            <button className="btn" onClick={onPickFocus}>Außerdem wichtig wählen …</button>
+          </div>
         </div>
       )}
       {step === 2 && (dueHabits.length === 0 ? <p className="muted">Heute sind keine Gewohnheiten geplant.</p> : <ul className="list stack-sm">{dueHabits.map((h) => <li key={h.id}>{h.name}{h.preferredTime ? <span className="muted small"> · {h.preferredTime}</span> : null}</li>)}</ul>)}

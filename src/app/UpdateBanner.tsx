@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { flushAll } from './pendingSaves';
+import { isNative } from '../platform/platform';
 
 /**
  * Shows a non-blocking prompt when a new app version is waiting. The reload
  * only happens when the user chooses it, after pending saves are flushed.
  * Service-worker updates never touch IndexedDB.
+ *
+ * The native apps (Capacitor) serve the bundled files from the app package and update
+ * through the app store / a new APK, so no service worker is registered there.
  */
 export function UpdateBanner() {
   const [update, setUpdate] = useState<null | ((reload?: boolean) => Promise<void>)>(null);
   const [offlineReady, setOfflineReady] = useState(false);
   useEffect(() => {
-    if (!('serviceWorker' in navigator) || import.meta.env.DEV) return;
+    if (isNative() || !('serviceWorker' in navigator) || import.meta.env.DEV) return;
     let cancelled = false;
     import('virtual:pwa-register').then(({ registerSW }) => {
       if (cancelled) return;

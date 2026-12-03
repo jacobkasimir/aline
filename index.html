@@ -2,8 +2,10 @@
 <html lang="de">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#F7F8FA" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#F7F8FA" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121218" media="(prefers-color-scheme: dark)" />
+    <meta name="format-detection" content="telephone=no" />
     <meta name="description" content="Aline – ein ruhiger, geordneter Ort für deinen Alltag. Lokal, privat, offline." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -18,6 +20,11 @@
         var p = localStorage.getItem('aline.themeHint');
         var dark = p === 'dark' || (p !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        // An explicit theme overrides the media-based theme-color pair above.
+        if (p === 'dark' || p === 'light') {
+          var metas = document.querySelectorAll('meta[name="theme-color"]');
+          for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', dark ? '#121218' : '#F7F8FA');
+        }
       } catch (e) {}
     </script>
   </head>

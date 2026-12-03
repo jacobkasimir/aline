@@ -8,6 +8,7 @@ import { formatDateKey, type DateKey } from '../../domain/dates';
 import { useSettings, useToday } from '../../app/context';
 import { RecurrenceEditor, describeRule } from '../../ui/RecurrenceEditor';
 import type { RecurrenceRule } from '../../domain/recurrence';
+import { scheduledNotificationsAvailable } from '../../app/notifications';
 
 /** Reminder list + add form attached to a task, habit or note. */
 export function RemindersInline({ sourceType, sourceId, title, defaultDate }: { sourceType: ReminderSource; sourceId: string; title: string; defaultDate?: DateKey }) {
@@ -47,7 +48,7 @@ export function RemindersInline({ sourceType, sourceId, title, defaultDate }: { 
             <button type="button" className="btn btn-sm btn-primary" disabled={!date || !time} onClick={async () => { await createReminder({ title, date, time, sourceType, sourceId, repeat: repeat ?? undefined }); setAdding(false); setRepeat(null); }}>Erinnerung speichern</button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAdding(false)}>Abbrechen</button>
           </div>
-          <p className="xs muted">Erinnerungen erscheinen zuverlässig in der App. Systembenachrichtigungen sind nur möglich, solange Aline geöffnet ist.</p>
+          <p className="xs muted">{scheduledNotificationsAvailable() ? 'Erinnerungen erscheinen in der App und als Systembenachrichtigung, auch bei geschlossener App.' : 'Erinnerungen erscheinen zuverlässig in der App. Systembenachrichtigungen sind nur möglich, solange Aline geöffnet ist.'}</p>
         </div>
       )}
     </div>

@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowDown, ArrowUp, CalendarClock, Lightbulb, ListChecks, Plus, Settings2, Star, Wallet, X, Eye, EyeOff, Compass } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarClock, Check, Lightbulb, Pencil, Plus, Settings2, Star, Sunrise, Trash2, Wallet, X, Eye, EyeOff } from 'lucide-react';
 import { db } from '../../db/db';
 import { NONE } from '../../ui/empty';
 import type { DashboardWidget, Task } from '../../db/types';
-import { setFocus, updateDay, updateSettings } from '../../db/services/settings';
+import { setFocus, setMainTask, updateSettings } from '../../db/services/settings';
 import { setTaskStatus, updateTask } from '../../db/services/tasks';
 import { addDays, formatDateKey, formatRelativeDay, monthKey, startOfMonth, endOfMonth, wallTimeOfInstant } from '../../domain/dates';
 import { isOverdue } from '../../domain/tasks';
@@ -22,13 +22,18 @@ import { Menu } from '../../ui/Menu';
 import { useToast } from '../../ui/Toast';
 import { t } from '../../i18n/de';
 import { FocusPicker } from './FocusPicker';
+import { MainFocus } from './MainFocus';
+import { visibleFocusIds } from './mainTask';
+import './today.css';
 import { PriorityLabel } from '../tasks/TaskRow';
-import { HabitTracker } from '../habits/HabitTracker';
 import { DayEditor } from '../habits/DayEditor';
-import { groupedHabits } from '../habits/HabitsPage';
 import { ReminderItem } from '../reminders/RemindersPage';
 import { TaskEditor } from '../tasks/TaskEditor';
 import { PlanningFlow } from './PlanningFlow';
+import { TodayHabits } from './TodayHabits';
+import { SwipeActions } from '../../ui/gestures';
+import { useTaskActions } from '../tasks/taskActions';
+import { canSnooze } from '../tasks/snooze';
 
 function greeting(name: string): string {
   const h = new Date().getHours();
@@ -42,8 +47,10 @@ export default function TodayPage() {
   const now = useNow(30_000);
   const { openQuickAdd } = useShell();
   const toast = useToast();
+  const taskActions = useTaskActions(today);
   const navigate = useNavigate();
   const [picking, setPicking] = useState(false);
+  const [pickingMain, setPickingMain] = useState(false);
   const [customizing, setCustomizing] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [openTask, setOpenTask] = useState<string | null>(null);
@@ -51,10 +58,15 @@ export default function TodayPage() {
 
   const day = useLiveQuery(() => db.days.get(today), [today]);
   const tasks = useLiveQuery(() => db.tasks.where('status').equals('open').toArray(), []) ?? NONE;
-  const focusTasks = useLiveQuery(async () => (day?.focusTaskIds.length ? (await db.tasks.bulkGet(day.focusTaskIds)) : []), [day?.focusTaskIds.join()]) ?? NONE;
+  const mainTaskId = day?.mainTaskId;
+  // The main task is shown in the hero, so it is not listed a second time under "Außerdem wichtig".
+  const focusIds = visibleFocusIds(day?.focusTaskIds ?? [], mainTaskId);
+  const focusTasks = useLiveQuery(async () => (focusIds.length ? (await db.tasks.bulkGet(focusIds)) : []), [focusIds.join()]) ?? NONE;
+  const mainTask = useLiveQuery(async () => (mainTaskId ? ((await db.tasks.get(mainTaskId)) ?? null) : null), [mainTaskId]);
   const habits = useLiveQuery(() => db.habits.toArray(), []) ?? NONE;
   const groups = useLiveQuery(() => db.habitGroups.toArray(), []) ?? NONE;
-  const weekFrom = addDays(today, -7);
+  // Two weeks: the habits widget can step back six days and weekly goals need their whole week.
+  const weekFrom = addDays(today, -13);
   const logs = useLiveQuery(() => db.habitLogs.where('date').between(weekFrom, today, true, true).toArray(), [weekFrom, today]) ?? NONE;
   const mk = monthKey(today);
   const monthTx = useLiveQuery(() => db.transactions.where('date').between(startOfMonth(today), endOfMonth(today), true, true).toArray(), [mk]) ?? NONE;
@@ -65,15 +77,13 @@ export default function TodayPage() {
   const projects = useLiveQuery(() => db.projects.toArray(), []) ?? NONE;
   const hasData = useLiveQuery(async () => (await db.tasks.count()) + (await db.notes.count()) + (await db.habits.count()) + (await db.transactions.count()) > 0, []) ?? false;
 
-  const [intention, setIntention] = useState<string | null>(null);
-  const intentionValue = intention ?? day?.intention ?? '';
-
   const nowTime = nowWallTime();
   const dueHabits = habits.filter((h) => isRelevantOn(h, today));
   const logIdx = useMemo(() => new Map(logs.map((l) => [l.id, l])), [logs]);
   const habitsDone = dueHabits.filter((h) => dayState(h, today, logIdx.get(logId(h.id, 'day', today)), today) === 'done').length;
   const validFocus = focusTasks.filter((x): x is Task => !!x);
-  const focusDone = validFocus.filter((x) => x.status === 'done').length;
+  const focusDone = validFocus.filter((x) => x.status === 'done').length + (mainTask?.status === 'done' ? 1 : 0);
+  const focusTotal = validFocus.length + (mainTask ? 1 : 0);
 
   const dueReminders = reminders.filter((r) => dueAt(r) <= now).sort((a, b) => dueAt(a) - dueAt(b));
   const suggestions = computeSuggestions({ today, nowMs: now, tasks, projects, planned, recurring, settings: s, hasData });
@@ -81,22 +91,28 @@ export default function TodayPage() {
   const widgets: Record<DashboardWidget, () => React.ReactNode> = {
     focus: () => (
       <section className="card" aria-labelledby="w-focus">
-        <div className="card-head"><h2 id="w-focus" className="card-title-row"><Star size={16} /> {t.widget.focus}</h2><button className="btn btn-sm btn-ghost" onClick={() => setPicking(true)}>Fokus wählen</button></div>
+        <div className="card-head"><h2 id="w-focus" className="card-title-row"><Star size={16} /> Außerdem wichtig</h2><button className="btn btn-sm btn-ghost" onClick={() => setPicking(true)}>Auswählen</button></div>
         {validFocus.length === 0 ? (
-          <p className="small muted">Was ist heute wirklich wichtig? Wähle bis zu drei Aufgaben als Fokus.</p>
+          <p className="small muted">Weitere Aufgaben, die heute zählen? Wähle bis zu drei weitere als Fokus.</p>
         ) : (
           <ol className="list">
             {validFocus.map((x, i) => {
               const overdue = isOverdue(x, today, nowTime);
               const move = (dir: -1 | 1) => {
-                const ids = [...(day?.focusTaskIds ?? [])].filter((id) => validFocus.some((v) => v.id === id));
+                const ids = focusIds.filter((id) => validFocus.some((v) => v.id === id));
                 const j = i + dir;
                 if (j < 0 || j >= ids.length) return;
                 [ids[i], ids[j]] = [ids[j]!, ids[i]!];
                 void setFocus(today, ids);
               };
               return (
-                <li key={x.id} className="focus-item">
+                <SwipeActions as="li" key={x.id} className="focus-item"
+                  start={{ label: x.status === 'done' ? 'Wieder öffnen' : 'Erledigen', icon: <Check size={18} aria-hidden />, tone: x.status === 'done' ? 'accent' : 'success', onCommit: () => void taskActions.setDone(x, x.status !== 'done') }}
+                  end={[
+                    { key: 'edit', label: t.common.edit, icon: <Pencil size={18} aria-hidden />, tone: 'neutral', onSelect: () => setOpenTask(x.id) },
+                    ...(canSnooze(x, today) ? [{ key: 'snooze', label: 'Auf morgen', icon: <Sunrise size={18} aria-hidden />, tone: 'warning' as const, onSelect: () => void taskActions.snooze(x) }] : []),
+                    { key: 'delete', label: t.common.delete, icon: <Trash2 size={18} aria-hidden />, tone: 'danger', full: true, onSelect: () => void taskActions.remove(x) },
+                  ]}>
                   <span className="focus-num" aria-hidden>{i + 1}</span>
                   <input type="checkbox" className={`checkbox-round prio-${x.priority}`} checked={x.status === 'done'} aria-label={`${x.title} ${x.status === 'done' ? 'wieder öffnen' : 'erledigen'}`} onChange={(e) => setTaskStatus(x.id, e.target.checked)} />
                   <button type="button" className="row-button" onClick={() => setOpenTask(x.id)}>
@@ -106,16 +122,19 @@ export default function TodayPage() {
                   <Menu size="sm" label={`Aktionen für ${x.title}`} items={[
                     { label: t.common.moveUp, disabled: i === 0, onSelect: () => move(-1) },
                     { label: t.common.moveDown, disabled: i === validFocus.length - 1, onSelect: () => move(1) },
-                    ...(overdue ? [{ heading: 'Überfällig' }, { label: 'Auf heute verschieben', onSelect: () => updateTask(x.id, { dueDate: today }) }, { label: 'Auf morgen verschieben', onSelect: () => updateTask(x.id, { dueDate: addDays(today, 1) }) }, { label: 'Überfällig lassen', onSelect: () => toast('Die Aufgabe bleibt unverändert.') }] : []),
+                    ...(overdue ? [{ heading: 'Überfällig' }, { label: 'Auf heute verschieben', onSelect: () => updateTask(x.id, { dueDate: today }) }, { label: 'Auf morgen verschieben', onSelect: () => void taskActions.snooze(x) }, { label: 'Überfällig lassen', onSelect: () => toast('Die Aufgabe bleibt unverändert.') }] : canSnooze(x, today) ? [{ label: 'Auf morgen verschieben', onSelect: () => void taskActions.snooze(x) }] : []),
                     { separator: true },
+                    { label: 'Zur Aufgabe des Tages machen', onSelect: () => setMainTask(today, x.id) },
                     { label: 'Aus dem Fokus entfernen', onSelect: () => setFocus(today, (day?.focusTaskIds ?? []).filter((id) => id !== x.id)) },
+                    { separator: true },
+                    { label: t.common.delete, danger: true, onSelect: () => void taskActions.remove(x) },
                   ]} />
-                </li>
+                </SwipeActions>
               );
             })}
           </ol>
         )}
-        {(day?.focusTaskIds.length ?? 0) > validFocus.length && <p className="xs muted" style={{ marginTop: 8 }}>Eine Fokus-Aufgabe wurde gelöscht und wird nicht mehr angezeigt.</p>}
+        {focusIds.length > validFocus.length && <p className="xs muted" style={{ marginTop: 8 }}>Eine Fokus-Aufgabe wurde gelöscht und wird nicht mehr angezeigt.</p>}
       </section>
     ),
     reminders: () => dueReminders.length === 0 ? null : (
@@ -125,17 +144,7 @@ export default function TodayPage() {
       </section>
     ),
     habits: () => (
-      <section className="card card-flush" aria-labelledby="w-habits">
-        <div className="card-head" style={{ padding: '16px 20px 4px' }}><h2 id="w-habits" className="card-title-row"><ListChecks size={16} /> {t.widget.habits}</h2>{dueHabits.length > 0 && <span className="small muted num">{habitsDone}/{dueHabits.length} geschafft</span>}</div>
-        {dueHabits.length === 0 ? <p className="small muted" style={{ padding: '0 20px 16px' }}>{habits.length ? 'Heute ist keine Gewohnheit geplant.' : <>Noch keine Gewohnheiten. <Link to="/habits">Jetzt anlegen</Link></>}</p> : (
-          groupedHabits(dueHabits, groups).map(({ group, path, habits: hs }) => (
-            <div key={group?.id ?? 'none'}>
-              <div className="group-label" style={{ padding: '8px 16px 2px' }}>{path}</div>
-              {hs.map((h) => <HabitTracker key={h.id} habit={h} date={today} today={today} log={logIdx.get(logId(h.id, 'day', today))} weekLogs={logs.filter((l) => l.habitId === h.id)} locale={s.locale} weekStart={s.weekStart} onEditDay={(d) => setEditDay({ habitId: h.id, date: d })} compact={s.density === 'compact'} />)}
-            </div>
-          ))
-        )}
-      </section>
+      <TodayHabits habits={habits} groups={groups} logs={logs} today={today} locale={s.locale} weekStart={s.weekStart} compact={s.density === 'compact'} onEditDay={(habitId, date) => setEditDay({ habitId, date })} />
     ),
     upcoming: () => {
       const in7 = addDays(today, 7);
@@ -217,14 +226,6 @@ export default function TodayPage() {
         <div style={{ minWidth: 0, flex: 1 }}>
           <p className="today-date">{formatDateKey(today, s.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
           <h1>{greeting(s.displayName)}</h1>
-          <div className="intention">
-            <Compass size={16} aria-hidden />
-            <label htmlFor="intention" className="sr-only">Absicht für heute</label>
-            <input id="intention" className="input-bare" placeholder="Eine Absicht für heute …" value={intentionValue} maxLength={200}
-              onChange={(e) => setIntention(e.target.value)}
-              onBlur={() => { if (intention !== null && intention !== (day?.intention ?? '')) void updateDay(today, { intention }).then(() => setIntention(null)); }}
-              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
-          </div>
         </div>
         <div className="page-actions">
           <button className="btn" onClick={() => setPlanning(true)}>Tag planen</button>
@@ -232,22 +233,23 @@ export default function TodayPage() {
           <button className="btn btn-primary hide-mobile" onClick={() => openQuickAdd('task')}><Plus size={16} /> Erfassen</button>
         </div>
       </header>
-      {(dueHabits.length > 0 || validFocus.length > 0) && (
+      <MainFocus day={day} today={today} locale={s.locale} nowTime={nowTime} onOpenTask={setOpenTask} picking={pickingMain} onPickingChange={setPickingMain} />
+      {(dueHabits.length > 0 || focusTotal > 0) && (
         <p className="small muted" style={{ marginTop: -12, marginBottom: 20 }} aria-live="polite">
-          Heute: {validFocus.length > 0 && <>{focusDone} von {validFocus.length} Fokus-Aufgaben erledigt</>}{validFocus.length > 0 && dueHabits.length > 0 && ' · '}{dueHabits.length > 0 && <>{habitsDone} von {dueHabits.length} geplanten Gewohnheiten geschafft</>}
+          Heute: {focusTotal > 0 && <>{focusDone} von {focusTotal} Fokus-Aufgaben erledigt</>}{focusTotal > 0 && dueHabits.length > 0 && ' · '}{dueHabits.length > 0 && <>{habitsDone} von {dueHabits.length} geplanten Gewohnheiten geschafft</>}
         </p>
       )}
       <div className="dash-grid">
         {order.map((w) => {
           const node = widgets[w.id]();
-          return node ? <div key={w.id} className={w.id === 'habits' ? '' : ''}>{node}</div> : null;
+          return node ? <div key={w.id} data-span={w.id === 'habits' ? 'tall' : w.id === 'upcoming' ? 'wide' : undefined}>{node}</div> : null;
         })}
       </div>
-      <FocusPicker open={picking} onClose={() => setPicking(false)} tasks={tasks} selected={day?.focusTaskIds ?? []} today={today} locale={s.locale} onSave={(ids) => setFocus(today, ids)} />
+      <FocusPicker open={picking} onClose={() => setPicking(false)} tasks={tasks} selected={focusIds} excludeId={mainTaskId} today={today} locale={s.locale} onSave={(ids) => setFocus(today, ids)} />
       <CustomizeDialog open={customizing} onClose={() => setCustomizing(false)} />
       <TaskEditor open={!!openTask} taskId={openTask} onClose={() => setOpenTask(null)} />
       <DayEditor habit={editDay ? habits.find((h) => h.id === editDay.habitId) ?? null : null} date={editDay?.date ?? null} onClose={() => setEditDay(null)} />
-      <PlanningFlow open={planning} onClose={() => setPlanning(false)} onPickFocus={() => setPicking(true)} />
+      <PlanningFlow open={planning} onClose={() => setPlanning(false)} onPickFocus={() => setPicking(true)} onPickMain={() => setPickingMain(true)} />
     </div>
   );
 }

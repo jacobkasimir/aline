@@ -1,0 +1,2 @@
+/** Default titles of Obsidian callouts (`> [!note]`) without an own title. */
+export const CALLOUT_LABEL: Record<string, string> = { note: 'Notiz', info: 'Info', tip: 'Tipp', hint: 'Tipp', important: 'Wichtig', warning: 'Achtung', caution: 'Achtung', danger: 'Gefahr', question: 'Frage', todo: 'Zu erledigen', quote: 'Zitat', example: 'Beispiel', success: 'Erledigt', abstract: 'Zusammenfassung', summary: 'Zusammenfassung' };

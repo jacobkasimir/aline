@@ -19,7 +19,7 @@ npm run preview      # serve the production build on http://localhost:4173 (serv
 npm run build && npm run server   # app + sync API + /mcp on http://localhost:8787
 ```
 
-The first start prints a one-time setup code. Details: [docs/SERVER.md](docs/SERVER.md) (operation, TLS, backup), [docs/SYNC.md](docs/SYNC.md) (pairing, conflict rules), [docs/MCP.md](docs/MCP.md) (Claude connection — no tools yet). Decisions: [docs/DECISIONS.md](docs/DECISIONS.md).
+The first start prints a one-time setup code. Details: [docs/SERVER.md](docs/SERVER.md) (operation, TLS, backup), [docs/SYNC.md](docs/SYNC.md) (pairing, conflict rules), [docs/MCP.md](docs/MCP.md) (Claude connection — no tools yet). Decisions: [docs/DECISIONS.md](docs/DECISIONS.md). Web hosting: [docs/NETLIFY.md](docs/NETLIFY.md). Native apps: [docs/NATIVE.md](docs/NATIVE.md).
 
 ### Quality checks
 

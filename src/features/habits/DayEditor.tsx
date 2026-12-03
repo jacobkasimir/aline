@@ -10,6 +10,8 @@ import { DurationInput, NumberInput } from '../../ui/inputs';
 import { useSettings, useToday } from '../../app/context';
 import { t } from '../../i18n/de';
 import { formatMetricValue } from './format';
+import { RangeSlider } from '../../ui/gestures';
+import { sliderMax } from '../../ui/gestures/math';
 
 /**
  * Edit one day's record: measurements, explicit outcome and note. Measurements
@@ -43,9 +45,15 @@ export function DayEditor({ habit, date, onClose }: { habit: Habit | null; date:
               <div key={m.id} className="field">
                 <label htmlFor={`m-${m.id}`}>{m.name}{p?.target ? ` (Ziel: ${formatMetricValue(m, p.target, s.locale)})` : ''}</label>
                 {m.kind === 'duration' ? (
-                  <DurationInput id={`m-${m.id}`} seconds={typeof v === 'number' ? v : null} onCommit={(x) => setMetricValue(habit.id, date, m.id, x)} />
+                  <>
+                    <DurationInput id={`m-${m.id}`} seconds={typeof v === 'number' ? v : null} onCommit={(x) => setMetricValue(habit.id, date, m.id, x)} />
+                    <MetricSlider metricName={m.name} value={typeof v === 'number' ? v : 0} step={DURATION_STEP} target={p?.target} fallbackMax={2 * 3600} format={(x) => formatMetricValue(m, x, s.locale)} onCommit={(x) => setMetricValue(habit.id, date, m.id, x)} />
+                  </>
                 ) : m.kind === 'number' ? (
-                  <NumberInput id={`m-${m.id}`} value={typeof v === 'number' ? v : null} onCommit={(x) => setMetricValue(habit.id, date, m.id, x)} />
+                  <>
+                    <NumberInput id={`m-${m.id}`} value={typeof v === 'number' ? v : null} onCommit={(x) => setMetricValue(habit.id, date, m.id, x)} />
+                    <MetricSlider metricName={m.name} value={typeof v === 'number' ? v : 0} step={m.step && m.step > 0 ? m.step : 1} target={p?.target} format={(x) => formatMetricValue(m, x, s.locale)} onCommit={(x) => setMetricValue(habit.id, date, m.id, x)} />
+                  </>
                 ) : (
                   <input id={`m-${m.id}`} className="input" defaultValue={typeof v === 'string' ? v : ''} onBlur={(e) => setMetricValue(habit.id, date, m.id, e.target.value)} />
                 )}
@@ -71,4 +79,13 @@ export function DayEditor({ habit, date, onClose }: { habit: Habit | null; date:
       </div>
     </Dialog>
   );
+}
+
+/** Five-minute steps for durations (values are seconds). */
+const DURATION_STEP = 300;
+
+/** Large slider under the exact input; max = twice the target (or a sensible default), never below the value. */
+function MetricSlider({ metricName, value, step, target, fallbackMax, format, onCommit }: { metricName: string; value: number; step: number; target?: number; fallbackMax?: number; format: (v: number) => string; onCommit: (v: number) => void }) {
+  const max = target && target > 0 ? sliderMax(target, step, value) : Math.max(fallbackMax ?? 0, sliderMax(undefined, step, value));
+  return <RangeSlider label={`${metricName} mit Schieberegler`} value={value} min={0} max={max} step={step} target={target} format={format} onCommit={onCommit} />;
 }

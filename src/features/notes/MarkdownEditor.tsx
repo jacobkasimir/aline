@@ -1,122 +1,210 @@
 /**
- * Plain-text Markdown editor (the source is the note, as in Obsidian's source mode).
- * Typing `[[` opens a list of notes and tasks; Enter/Tab inserts the link, Esc closes.
+ * Markdown editor with live preview (like Obsidian's "Live Preview"), built on CodeMirror 6.
+ * The Markdown source stays the note; lines without the caret show their formatting with the
+ * markup hidden, the caret's line shows the raw Markdown.
+ *
+ * Typing `[[` offers notes and tasks; Enter/Tab inserts the link, Esc closes.
  * Enter continues lists and checklists (Enter on an empty item ends the list).
  * Photos (camera, library, paste, drop) and sketches are stored as attachments and
  * embedded as `![[bild-xyz.jpg]]`.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Bold, Brush, Camera, CheckSquare, Code, Heading2, ImagePlus, Italic, Link2, List } from 'lucide-react';
+import { EditorState, Annotation } from '@codemirror/state';
+import { EditorView, keymap, placeholder } from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { LanguageSupport } from '@codemirror/language';
+import { acceptCompletion, autocompletion, startCompletion } from '@codemirror/autocomplete';
 import type { LinkCandidate } from './MarkdownView';
-import { applyTextEdit, attachmentRefs, listEnter, toggleChecklist, type TextEdit } from '../../domain/markdown';
+import { attachmentRefs, listEnter, toggleChecklist, type TextEdit } from '../../domain/markdown';
+import { openOrCreateByTitle } from '../../db/services/notes';
+import { Dialog } from '../../ui/Dialog';
 import { useToast } from '../../ui/Toast';
 import { useAttachmentUrls } from './attachmentHooks';
 import { importImageFile } from './imageProcessing';
+import { hrefFor, type Resolve } from './markdownRender';
 import { SketchDialog } from './SketchDialog';
+import { noteMarkdown } from './editor/markdownLanguage';
+import { livePreview, setPreviewContext, wikiTitle, type PreviewHandlers } from './editor/livePreviewPlugin';
+import { toggleBulletList, toggleCode, toggleHeading, toggleTaskDone, toggleWrap } from './editor/formatting';
+import { wikiCompletionSource } from './editor/wikiCompletion';
 
 interface Props {
   value: string;
   onChange: (v: string) => void;
   candidates: LinkCandidate[];
+  resolve: Resolve;
   selfId: string;
+  folderId: string | null;
   autoFocus?: boolean;
 }
 
-const norm = (s: string) => s.toLocaleLowerCase('de');
+type Format = 'bold' | 'italic' | 'heading' | 'list' | 'task' | 'link' | 'code';
 
-/** Pixel position of the caret inside a textarea (mirror-element technique). */
-function caretXY(ta: HTMLTextAreaElement, pos: number): { left: number; top: number } {
-  const div = document.createElement('div');
-  const cs = getComputedStyle(ta);
-  for (const p of ['boxSizing', 'width', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderLeftWidth', 'whiteSpace', 'wordWrap', 'tabSize'] as const) {
-    (div.style as unknown as Record<string, string>)[p] = cs[p] as string;
-  }
-  div.style.position = 'absolute';
-  div.style.visibility = 'hidden';
-  div.style.whiteSpace = 'pre-wrap';
-  div.style.overflowWrap = 'break-word';
-  div.textContent = ta.value.slice(0, pos);
-  const span = document.createElement('span');
-  span.textContent = '​';
-  div.appendChild(span);
-  document.body.appendChild(div);
-  const r = { left: span.offsetLeft, top: span.offsetTop + span.offsetHeight - ta.scrollTop };
-  div.remove();
-  return r;
+/** Marks transactions that mirror an outside change of `value` (not reported back via onChange). */
+const External = Annotation.define<boolean>();
+
+function dispatchEdit(view: EditorView, e: TextEdit | null, userEvent = 'input'): boolean {
+  if (!e) return false;
+  view.dispatch({ changes: { from: e.from, to: e.to, insert: e.insert }, selection: { anchor: e.selStart, head: e.selEnd }, scrollIntoView: true, userEvent });
+  return true;
 }
 
-export function MarkdownEditor({ value, onChange, candidates, selfId, autoFocus }: Props) {
-  const ta = useRef<HTMLTextAreaElement>(null);
-  const [ac, setAc] = useState<{ start: number; query: string; left: number; top: number } | null>(null);
-  const [sel, setSel] = useState(0);
+function formatEdit(view: EditorView, kind: Format): TextEdit {
+  const v = view.state.doc.toString();
+  const { from: a, to: b } = view.state.selection.main;
+  switch (kind) {
+    case 'bold': return toggleWrap(v, a, b, '**');
+    case 'italic': return toggleWrap(v, a, b, '*');
+    case 'code': return toggleCode(v, a, b);
+    case 'link': return toggleWrap(v, a, b, '[[', ']]');
+    case 'heading': return toggleHeading(v, a, b);
+    case 'list': return toggleBulletList(v, a, b);
+    case 'task': return toggleChecklist(v, a, b);
+  }
+}
+
+function format(view: EditorView, kind: Format) {
+  dispatchEdit(view, formatEdit(view, kind));
+  view.focus();
+  if (kind === 'link' && view.state.selection.main.empty) startCompletion(view);
+  return true;
+}
+
+export function MarkdownEditor({ value, onChange, candidates, resolve, selfId, folderId, autoFocus }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
   const [busy, setBusy] = useState(0);
   const [sketchOpen, setSketchOpen] = useState(false);
+  const [zoom, setZoom] = useState<{ src: string; name: string } | null>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const libraryInput = useRef<HTMLInputElement>(null);
   const toast = useToast();
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-  const valueRef = useRef(value);
-  valueRef.current = value;
+  const navigate = useNavigate();
 
-  /**
-   * Applies an edit through the browser's editing command where possible, so it is part of
-   * the native undo history (⌘Z); otherwise sets the value directly.
-   */
-  const applyEdit = (edit: TextEdit, native = true) => {
-    const el = ta.current;
-    if (!el) return;
-    const expected = applyTextEdit(el.value, edit);
-    let ok = false;
-    if (native) {
-      el.focus();
-      el.setSelectionRange(edit.from, edit.to);
-      try {
-        ok = edit.insert ? document.execCommand('insertText', false, edit.insert) : edit.from === edit.to || document.execCommand('delete');
-      } catch {
-        ok = false;
-      }
-      ok = ok && el.value === expected;
-    }
-    if (!ok) onChangeRef.current(expected);
-    el.setSelectionRange(edit.selStart, edit.selEnd);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(edit.selStart, edit.selEnd);
-    });
+  // Latest props for the long-lived editor callbacks.
+  const live = useRef({ value, onChange, candidates, resolve, selfId, folderId });
+  live.current = { value, onChange, candidates, resolve, selfId, folderId };
+  /** The last text reported via onChange (or mirrored from `value`). */
+  const emitted = useRef(value);
+
+  const handlers = useRef<PreviewHandlers>({ openWiki: () => undefined, openImage: () => undefined });
+  handlers.current = {
+    openWiki: (target) => {
+      const hit = live.current.resolve({ target, title: wikiTitle(target) });
+      if (hit) navigate(hrefFor(hit));
+      else void openOrCreateByTitle(wikiTitle(target), live.current.folderId).then((n) => navigate(`/notes/${n.id}`));
+    },
+    openImage: (src, name) => setZoom({ src, name }),
   };
 
-  // Android keyboards often send no usable keydown for Enter; the line break arrives as beforeinput.
+  const addImagesRef = useRef<(files: File[]) => Promise<void>>(async () => undefined);
+
   useEffect(() => {
-    const el = ta.current;
-    if (!el) return;
-    const onBeforeInput = (e: InputEvent) => {
-      if (e.inputType !== 'insertLineBreak' && e.inputType !== 'insertParagraph') return;
-      const edit = listEnter(el.value, el.selectionStart, el.selectionEnd);
-      if (!edit) return;
-      e.preventDefault();
-      applyEdit(edit, false);
+    const imageFiles = (list: FileList | null | undefined) => [...(list ?? [])].filter((f) => f.type.startsWith('image/'));
+    const view = new EditorView({
+      parent: host.current!,
+      state: EditorState.create({
+        doc: emitted.current,
+        extensions: [
+          history(),
+          EditorView.lineWrapping,
+          new LanguageSupport(noteMarkdown),
+          livePreview(handlers),
+          autocompletion({ override: [wikiCompletionSource(() => live.current)], icons: false, closeOnBlur: true, interactionDelay: 0 }),
+          keymap.of([
+            { key: 'Tab', run: acceptCompletion },
+            { key: 'Enter', run: (v) => { const { from, to } = v.state.selection.main; return dispatchEdit(v, listEnter(v.state.doc.toString(), from, to)); } },
+            { key: 'Mod-Enter', run: (v) => dispatchEdit(v, toggleTaskDone(v.state.doc.toString(), v.state.selection.main.head)), preventDefault: true },
+            { key: 'Mod-b', run: (v) => format(v, 'bold'), preventDefault: true },
+            { key: 'Mod-i', run: (v) => format(v, 'italic'), preventDefault: true },
+            { key: 'Mod-l', run: (v) => format(v, 'task'), preventDefault: true },
+          ]),
+          keymap.of([...defaultKeymap, ...historyKeymap]),
+          placeholder('Schreib einfach los … # Überschrift · **fett** · - [ ] Aufgabe · [[Notiz oder Aufgabe]]'),
+          EditorView.contentAttributes.of({ id: 'note-body', 'aria-label': 'Inhalt (Markdown)', spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }),
+          EditorView.updateListener.of((u) => {
+            if (!u.docChanged || u.transactions.some((t) => t.annotation(External))) return;
+            const text = u.state.doc.toString();
+            emitted.current = text;
+            live.current.onChange(text);
+          }),
+          EditorView.domEventHandlers({
+            paste(e) {
+              const files = imageFiles(e.clipboardData?.files);
+              if (!files.length) return false;
+              e.preventDefault();
+              void addImagesRef.current(files);
+              return true;
+            },
+            dragover(e) {
+              if (![...(e.dataTransfer?.items ?? [])].some((i) => i.kind === 'file')) return false;
+              e.preventDefault();
+              return true;
+            },
+            drop(e, v) {
+              const files = imageFiles(e.dataTransfer?.files);
+              if (!files.length) return false;
+              e.preventDefault();
+              const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+              if (pos !== null) v.dispatch({ selection: { anchor: pos } });
+              void addImagesRef.current(files);
+              return true;
+            },
+          }),
+        ],
+      }),
+    });
+    viewRef.current = view;
+    if (autoFocus) view.focus();
+    return () => {
+      viewRef.current = null;
+      view.destroy();
     };
-    el.addEventListener('beforeinput', onBeforeInput);
-    return () => el.removeEventListener('beforeinput', onBeforeInput);
+    // The editor is created once; later prop changes reach it through refs and effects.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Outside changes (other tab, "Erledigte nach unten", conflict resolution): apply the minimal diff.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || value === emitted.current) return;
+    emitted.current = value;
+    const cur = view.state.doc.toString();
+    if (cur === value) return;
+    let start = 0;
+    while (start < cur.length && start < value.length && cur[start] === value[start]) start++;
+    let endA = cur.length;
+    let endB = value.length;
+    while (endA > start && endB > start && cur[endA - 1] === value[endB - 1]) {
+      endA--;
+      endB--;
+    }
+    view.dispatch({ changes: { from: start, to: endA, insert: value.slice(start, endB) }, annotations: External.of(true) });
+  }, [value]);
+
+  const embedded = useMemo(() => attachmentRefs(value).map((r) => r.name), [value]);
+  const urls = useAttachmentUrls(embedded);
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: setPreviewContext.of({ urls, resolve }) });
+  }, [urls, resolve]);
 
   /** Inserts `![[name]]` embeds on their own lines at the caret. */
   const insertEmbeds = (names: string[]) => {
-    const el = ta.current;
     if (!names.length) return;
-    if (!el) {
+    const view = viewRef.current;
+    if (!view) {
       // The editor was closed while the image was processed: append instead of losing it.
-      onChangeRef.current(`${valueRef.current.replace(/\n*$/, '\n\n')}${names.map((n) => `![[${n}]]`).join('\n')}\n`);
+      live.current.onChange(`${live.current.value.replace(/\n*$/, '\n\n')}${names.map((n) => `![[${n}]]`).join('\n')}\n`);
       return;
     }
-    const pos = el.selectionEnd;
-    const v = el.value;
-    const before = pos > 0 && v[pos - 1] !== '\n' ? '\n' : '';
-    const after = v[pos] === '\n' ? '' : '\n';
+    const pos = view.state.selection.main.head;
+    const doc = view.state.doc;
+    const before = pos > 0 && doc.sliceString(pos - 1, pos) !== '\n' ? '\n' : '';
+    const after = doc.sliceString(pos, pos + 1) === '\n' ? '' : '\n';
     const insert = `${before}${names.map((n) => `![[${n}]]`).join('\n')}${after}`;
-    const caret = pos + insert.length;
-    applyEdit({ from: pos, to: pos, insert, selStart: caret, selEnd: caret });
+    dispatchEdit(view, { from: pos, to: pos, insert, selStart: pos + insert.length, selEnd: pos + insert.length });
   };
 
   const addImages = async (files: File[]) => {
@@ -135,115 +223,9 @@ export function MarkdownEditor({ value, onChange, candidates, selfId, autoFocus 
     }
     insertEmbeds(names);
   };
+  addImagesRef.current = addImages;
 
-  // Grow with content.
-  useLayoutEffect(() => {
-    const el = ta.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.max(el.scrollHeight, 320)}px`;
-  }, [value]);
-
-  const options = useMemo(() => {
-    if (!ac) return [];
-    const q = norm(ac.query.trim());
-    const noteTitles = new Set(candidates.filter((c) => c.type === 'note').map((c) => norm(c.title)));
-    const list = candidates
-      .filter((c) => c.id !== selfId && (!q || norm(c.title).includes(q)))
-      .sort((a, b) => Number(norm(b.title).startsWith(q)) - Number(norm(a.title).startsWith(q)) || (a.type === b.type ? a.title.localeCompare(b.title, 'de') : a.type === 'note' ? -1 : 1))
-      .slice(0, 8)
-      .map((c) => ({ ...c, insert: c.type === 'task' && noteTitles.has(norm(c.title)) ? `Aufgaben/${c.title}` : c.title }));
-    const exact = candidates.some((c) => norm(c.title) === q);
-    if (q && !exact) list.push({ type: 'note', id: '', title: ac.query.trim(), insert: ac.query.trim(), done: false });
-    return list;
-  }, [ac, candidates, selfId]);
-
-  useEffect(() => setSel(0), [ac?.query]);
-
-  const detect = (el: HTMLTextAreaElement) => {
-    const pos = el.selectionStart;
-    const before = el.value.slice(0, pos);
-    const m = /\[\[([^\]\n|#]*)$/.exec(before);
-    if (!m || el.selectionEnd !== pos) return setAc(null);
-    const xy = caretXY(el, pos);
-    setAc({ start: pos - m[1]!.length, query: m[1]!, left: Math.min(xy.left, el.clientWidth - 240), top: xy.top + 4 });
-  };
-
-  const insertLink = (text: string) => {
-    const el = ta.current;
-    if (!el || !ac) return;
-    const after = el.value.slice(el.selectionStart);
-    const closing = after.startsWith(']]') ? '' : ']]';
-    const next = el.value.slice(0, ac.start) + text + closing + after;
-    const caret = ac.start + text.length + 2;
-    onChange(next);
-    setAc(null);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(caret, caret);
-    });
-  };
-
-  /** Wraps the selection (or inserts a line prefix) like a small formatting toolbar. */
-  const format = (kind: 'bold' | 'italic' | 'heading' | 'list' | 'task' | 'link' | 'code') => {
-    const el = ta.current;
-    if (!el) return;
-    const { selectionStart: a, selectionEnd: b, value: v } = el;
-    const selected = v.slice(a, b);
-    let next = v;
-    let caretA = a;
-    let caretB = b;
-    const wrap = (l: string, r = l) => {
-      next = v.slice(0, a) + l + selected + r + v.slice(b);
-      caretA = a + l.length;
-      caretB = b + l.length;
-    };
-    const prefix = (p: string) => {
-      const lineStart = v.lastIndexOf('\n', a - 1) + 1;
-      next = v.slice(0, lineStart) + p + v.slice(lineStart);
-      caretA = a + p.length;
-      caretB = b + p.length;
-    };
-    if (kind === 'bold') wrap('**');
-    else if (kind === 'italic') wrap('*');
-    else if (kind === 'code') wrap(selected.includes('\n') ? '```\n' : '`', selected.includes('\n') ? '\n```' : '`');
-    else if (kind === 'heading') prefix('## ');
-    else if (kind === 'list') prefix('- ');
-    else if (kind === 'task') return applyEdit(toggleChecklist(v, a, b));
-    else if (kind === 'link') wrap('[[', ']]');
-    onChange(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(caretA, caretB);
-      if (kind === 'link') detect(el);
-    });
-  };
-
-  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    const mod = e.metaKey || e.ctrlKey;
-    if (ac && options.length) {
-      if (e.key === 'ArrowDown') return (e.preventDefault(), setSel((i) => (i + 1) % options.length));
-      if (e.key === 'ArrowUp') return (e.preventDefault(), setSel((i) => (i - 1 + options.length) % options.length));
-      if (e.key === 'Enter' || e.key === 'Tab') return (e.preventDefault(), insertLink(options[sel]!.insert));
-      if (e.key === 'Escape') return (e.preventDefault(), e.stopPropagation(), setAc(null));
-    }
-    if (mod && e.key.toLowerCase() === 'b') return (e.preventDefault(), format('bold'));
-    if (mod && e.key.toLowerCase() === 'i') return (e.preventDefault(), format('italic'));
-    if (mod && e.key.toLowerCase() === 'l') return (e.preventDefault(), format('task'));
-    if (e.key === 'Enter' && !e.shiftKey && !mod && !e.altKey && !e.nativeEvent.isComposing) {
-      const el = e.currentTarget;
-      const edit = listEnter(el.value, el.selectionStart, el.selectionEnd);
-      if (edit) {
-        e.preventDefault();
-        applyEdit(edit);
-      }
-    }
-  };
-
-  const embedded = useMemo(() => [...new Set(attachmentRefs(value).map((r) => r.name))], [value]);
-  const thumbs = useAttachmentUrls(embedded);
-
-  const tools: { k: Parameters<typeof format>[0]; label: string; icon: React.ReactNode }[] = [
+  const tools: { k: Format; label: string; icon: React.ReactNode }[] = [
     { k: 'heading', label: 'Überschrift', icon: <Heading2 size={16} /> },
     { k: 'bold', label: 'Fett (⌘B)', icon: <Bold size={16} /> },
     { k: 'italic', label: 'Kursiv (⌘I)', icon: <Italic size={16} /> },
@@ -256,7 +238,7 @@ export function MarkdownEditor({ value, onChange, candidates, selfId, autoFocus 
   return (
     <div className="md-editor">
       <div className="md-toolbar" role="toolbar" aria-label="Formatierung">
-        {tools.map((t) => <button key={t.k} type="button" className="icon-btn icon-btn-sm" aria-label={t.label} title={t.label} onMouseDown={(e) => e.preventDefault()} onClick={() => format(t.k)}>{t.icon}</button>)}
+        {tools.map((t) => <button key={t.k} type="button" className="icon-btn icon-btn-sm" aria-label={t.label} title={t.label} onMouseDown={(e) => e.preventDefault()} onClick={() => viewRef.current && format(viewRef.current, t.k)}>{t.icon}</button>)}
         <span className="md-toolbar-sep" aria-hidden />
         <button type="button" className="icon-btn icon-btn-sm md-camera" aria-label="Foto aufnehmen" title="Foto aufnehmen" onMouseDown={(e) => e.preventDefault()} onClick={() => cameraInput.current?.click()}><Camera size={16} /></button>
         <button type="button" className="icon-btn icon-btn-sm" aria-label="Bild einfügen" title="Bild einfügen (auch per Einfügen oder Ziehen)" onMouseDown={(e) => e.preventDefault()} onClick={() => libraryInput.current?.click()}><ImagePlus size={16} /></button>
@@ -265,57 +247,13 @@ export function MarkdownEditor({ value, onChange, candidates, selfId, autoFocus 
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden tabIndex={-1} aria-hidden onChange={(e) => { void addImages([...(e.target.files ?? [])]); e.target.value = ''; }} />
         <input ref={libraryInput} type="file" accept="image/*" multiple hidden tabIndex={-1} aria-hidden onChange={(e) => { void addImages([...(e.target.files ?? [])]); e.target.value = ''; }} />
       </div>
-      <div style={{ position: 'relative' }}>
-        <label htmlFor="note-body" className="sr-only">Inhalt (Markdown)</label>
-        <textarea
-          id="note-body"
-          ref={ta}
-          className="md-source"
-          value={value}
-          spellCheck
-          autoFocus={autoFocus}
-          placeholder={'Schreibe in Markdown …\n\n# Überschrift · **fett** · - [ ] Aufgabe · [[Notiz oder Aufgabe]]'}
-          aria-autocomplete="list"
-          aria-expanded={!!ac && options.length > 0}
-          aria-controls="wikilink-options"
-          onChange={(e) => { onChange(e.target.value); detect(e.target); }}
-          onKeyDown={onKeyDown}
-          onClick={(e) => detect(e.currentTarget)}
-          onKeyUp={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) detect(e.currentTarget); }}
-          onBlur={() => window.setTimeout(() => setAc(null), 150)}
-          onPaste={(e) => {
-            const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
-            if (!files.length) return;
-            e.preventDefault();
-            void addImages(files);
-          }}
-          onDragOver={(e) => { if ([...e.dataTransfer.items].some((i) => i.kind === 'file')) e.preventDefault(); }}
-          onDrop={(e) => {
-            const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
-            if (!files.length) return;
-            e.preventDefault();
-            void addImages(files);
-          }}
-        />
-        {ac && options.length > 0 && (
-          <ul id="wikilink-options" className="md-suggest" role="listbox" aria-label="Verlinken mit" style={{ left: Math.max(0, ac.left), top: ac.top }}>
-            {options.map((o, i) => (
-              <li key={`${o.type}:${o.id || 'new'}`} role="option" aria-selected={i === sel} className={i === sel ? 'active' : ''} onMouseDown={(e) => { e.preventDefault(); insertLink(o.insert); }} onMouseEnter={() => setSel(i)}>
-                <span className="md-suggest-title">{o.title}</span>
-                <span className="md-suggest-type">{!o.id ? 'Neue Notiz' : o.type === 'task' ? (o.done ? 'Aufgabe · erledigt' : 'Aufgabe') : 'Notiz'}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      {embedded.length > 0 && (
-        <ul className="md-attachments" aria-label="Bilder in dieser Notiz">
-          {embedded.map((n) => (
-            <li key={n}>{thumbs.get(n) ? <img src={thumbs.get(n)} alt={n} title={n} /> : <span className="md-image-missing" title={n}>{n}</span>}</li>
-          ))}
-        </ul>
-      )}
+      <div ref={host} className="md-cm" />
       <SketchDialog open={sketchOpen} onClose={() => setSketchOpen(false)} onSaved={(name) => insertEmbeds([name])} />
+      {zoom && (
+        <Dialog open onClose={() => setZoom(null)} title={zoom.name} size="wide" className="note-image-dialog">
+          <img src={zoom.src} alt={zoom.name} className="note-image-full" />
+        </Dialog>
+      )}
     </div>
   );
 }

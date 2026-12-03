@@ -48,6 +48,8 @@ export interface DayEntry {
   date: DateKey; // primary key
   intention: string;
   focusTaskIds: string[];
+  /** The one main task of the day ("Heute im Fokus"). Mutually exclusive with `intention` in the UI. */
+  mainTaskId?: string;
   updatedAt: number;
 }
 

@@ -1,0 +1,138 @@
+/*
+ * Gestures & motion (src/ui/gestures). Design tokens only; every animation is subtle (150–250 ms)
+ * and lives inside `prefers-reduced-motion: no-preference`, so reduced motion gets none of it.
+ */
+
+/* ---------------------------------------------------------------- swipe rows */
+.swipe-host { position: relative; overflow: hidden; isolation: isolate; }
+.list-row.swipe-host { display: block; padding: 0; }
+.swipe-front { position: relative; z-index: 1; background: var(--surface); touch-action: pan-y pinch-zoom; }
+.list-row.swipe-host > .swipe-front { display: flex; align-items: center; gap: var(--s3); min-height: var(--row-h); padding: 6px var(--s3); }
+@media (pointer: coarse) { .swipe-front { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
+
+.swipe-under {
+  position: absolute; inset: 0; display: none; align-items: center; gap: var(--s2); padding: 0 var(--s5);
+  font-weight: 600; font-size: var(--fs-small); color: var(--surface);
+}
+.swipe-host[data-swipe='start'] .swipe-under-start { display: flex; }
+.swipe-under[data-tone='success'] { background: var(--success); }
+.swipe-under[data-tone='accent'] { background: var(--accent); color: var(--on-accent); }
+.swipe-under > * { opacity: 0.65; transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease); }
+.swipe-host[data-armed='start'] .swipe-under > * { opacity: 1; transform: scale(1.08); }
+.swipe-host[data-swipe='start']:not([data-armed='start']) .swipe-under-start { background: color-mix(in srgb, var(--success) 55%, var(--surface-muted)); }
+
+.swipe-tray {
+  position: absolute; top: 0; bottom: 0; right: 0; display: flex; visibility: hidden;
+  width: max(var(--swipe-reveal, 0px), calc(-1 * var(--swipe-x, 0px)));
+}
+.swipe-host[data-swipe='end'] .swipe-tray, .swipe-host[data-open] .swipe-tray { visibility: visible; }
+.swipe-tray-btn {
+  flex: 1 1 0; min-width: 0; border: 0; margin: 0; padding: 0 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  font: inherit; font-size: 11px; font-weight: 650; line-height: 1.15; text-align: center; color: var(--surface); cursor: pointer; overflow: hidden;
+  transition: flex-grow var(--dur) var(--ease);
+}
+.swipe-tray-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+.swipe-tray-btn[data-tone='neutral'] { background: var(--text-secondary); }
+.swipe-tray-btn[data-tone='accent'] { background: var(--accent); color: var(--on-accent); }
+.swipe-tray-btn[data-tone='warning'] { background: var(--warning); }
+.swipe-tray-btn[data-tone='success'] { background: var(--success); }
+.swipe-tray-btn[data-tone='danger'] { background: var(--error); }
+.swipe-host[data-armed='end-commit'] .swipe-tray-btn:not([data-full]) { flex-grow: 0; padding: 0; }
+.swipe-host[data-armed='end-commit'] .swipe-tray-btn[data-full] { flex-grow: 1; }
+
+/* Hover affordance of clickable rows stays on the front layer. */
+.list-row.swipe-host:hover { background: var(--surface); }
+
+/* ---------------------------------------------------------------- period swipes */
+.gx-period { touch-action: pan-y pinch-zoom; }
+
+/* ---------------------------------------------------------------- collapsible groups */
+.collapsible-head { padding-left: 0; }
+.collapsible-toggle {
+  all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer;
+  font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; border-radius: 6px; padding: 0 4px;
+}
+.collapsible-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.collapsible-toggle:hover { color: var(--text); }
+.collapsible-chevron { transition: transform var(--dur) var(--ease); flex: none; }
+.collapsible-toggle[aria-expanded='false'] .collapsible-chevron { transform: rotate(-90deg); }
+.collapsible-count { font-weight: 500; }
+.collapsible-head > :not(.collapsible-toggle) { margin-left: auto; }
+.collapsible-body { display: grid; grid-template-rows: 0fr; }
+.collapsible-body[data-open] { grid-template-rows: 1fr; }
+.collapsible-inner { min-height: 0; overflow: hidden; }
+/* Once the collapse animation has finished, the content is really hidden (not just clipped). */
+.collapsible-body:not([data-open]) .collapsible-inner { visibility: hidden; transition: visibility 0s linear var(--dur, 200ms); }
+.collapsible-body[data-open] .collapsible-inner { visibility: visible; }
+.collapsible[data-phase='open'] .collapsible-inner { overflow: visible; }
+
+/* ---------------------------------------------------------------- action sheet */
+.action-sheet-list { display: flex; flex-direction: column; gap: 2px; }
+.action-sheet-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; border: 0; border-radius: 10px; background: none;
+  padding: 0 12px; font: inherit; color: var(--text); text-align: left; cursor: pointer;
+}
+.action-sheet-item:hover, .action-sheet-item:focus-visible { background: var(--surface-hover); outline: none; }
+.action-sheet-item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.action-sheet-item.danger { color: var(--error); }
+.action-sheet-item:disabled { color: var(--text-tertiary); cursor: default; background: none; }
+.action-sheet-list .menu-sep { height: 1px; background: var(--border); margin: 4px; }
+.action-sheet-list .menu-label { font-size: var(--fs-xs); color: var(--text-tertiary); padding: 8px 12px 2px; font-weight: 600; }
+
+/* ---------------------------------------------------------------- range slider */
+.gx-slider { position: relative; padding-top: 34px; }
+.gx-slider-track-wrap { position: relative; }
+.gx-slider-input {
+  -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 44px; margin: 0; background: transparent; cursor: pointer;
+  touch-action: pan-y pinch-zoom;
+}
+.gx-slider-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
+.gx-slider-input::-webkit-slider-runnable-track {
+  height: 10px; border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) 0 var(--pct), var(--surface-muted) var(--pct) 100%);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.gx-slider-input::-moz-range-track { height: 10px; border-radius: 999px; background: var(--surface-muted); box-shadow: inset 0 0 0 1px var(--border); }
+.gx-slider-input::-moz-range-progress { height: 10px; border-radius: 999px; background: var(--accent); }
+.gx-slider-input::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 30px; height: 30px; margin-top: -10px; border-radius: 50%;
+  background: var(--surface); border: 2px solid var(--accent); box-shadow: var(--shadow-raised);
+}
+.gx-slider-input::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); box-shadow: var(--shadow-raised); }
+.gx-slider[data-met] .gx-slider-input::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--success) 0 var(--pct), var(--surface-muted) var(--pct) 100%); }
+.gx-slider[data-met] .gx-slider-input::-moz-range-progress { background: var(--success); }
+.gx-slider[data-met] .gx-slider-input::-webkit-slider-thumb { border-color: var(--success); }
+.gx-slider[data-met] .gx-slider-input::-moz-range-thumb { border-color: var(--success); }
+.gx-slider-input:disabled { cursor: default; opacity: 0.5; }
+.gx-slider-bubble {
+  position: absolute; top: 0; transform: translateX(-50%); padding: 3px 8px; border-radius: 8px; white-space: nowrap; pointer-events: none;
+  background: var(--text); color: var(--surface); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums;
+}
+.gx-slider[data-met] .gx-slider-bubble { background: var(--success); }
+.gx-slider-target { position: absolute; top: 50%; width: 2px; height: 20px; margin-left: -1px; transform: translateY(-50%); background: var(--text-tertiary); border-radius: 1px; pointer-events: none; }
+.gx-slider-scale { display: flex; justify-content: space-between; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- motion (no-preference only) */
+@media (prefers-reduced-motion: no-preference) {
+  .gx-enter { animation: gx-enter 200ms var(--ease) both; }
+  @keyframes gx-enter { from { opacity: 0; transform: translateY(-4px); } }
+
+  /* Completion: checkbox pops, the title is struck through from left to right, the row fades. */
+  .checkbox-round:checked { animation: gx-check-pop 220ms var(--ease); }
+  @keyframes gx-check-pop { 0% { transform: scale(0.82); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+  .is-completing .row-title {
+    width: fit-content; max-width: 100%;
+    background: linear-gradient(currentColor, currentColor) no-repeat 0 55% / 0 1.5px;
+    animation: gx-strike 200ms var(--ease) forwards;
+  }
+  @keyframes gx-strike { to { background-size: 100% 1.5px; color: var(--text-tertiary); } }
+  .is-completing > .swipe-front { animation: gx-fade-done 220ms 80ms var(--ease) forwards; }
+  @keyframes gx-fade-done { to { opacity: 0.55; } }
+
+  .collapsible-body { transition: grid-template-rows 220ms var(--ease); }
+
+  .hcell[data-kind='done'] .hcell-icon { animation: gx-check-pop 220ms var(--ease); }
+}
+
+/* ---------------------------------------------------------------- long-press targets */
+@media (pointer: coarse) { .hcard-head { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }

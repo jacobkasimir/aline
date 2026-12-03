@@ -78,3 +78,25 @@ export const MAX_FOCUS = 3;
 export async function setFocus(date: DateKey, ids: string[]): Promise<void> {
   await updateDay(date, { focusTaskIds: [...new Set(ids)].slice(0, MAX_FOCUS) });
 }
+
+/**
+ * Sets (or clears with `null`) the main task of the day. The hero shows exactly one thing, so choosing a task
+ * clears the free-text intention. The key is removed instead of stored as `undefined`.
+ */
+export async function setMainTask(date: DateKey, taskId: string | null): Promise<void> {
+  await db.transaction('rw', db.days, async () => {
+    const { mainTaskId: _old, ...cur } = await getDay(date);
+    const next: DayEntry = taskId ? { ...cur, intention: '', mainTaskId: taskId, date, updatedAt: now() } : { ...cur, date, updatedAt: now() };
+    await db.days.put(next);
+  });
+}
+
+/** Sets the free-text intention of the day. A non-empty text replaces the main task; an empty text only clears the text. */
+export async function setIntention(date: DateKey, text: string): Promise<void> {
+  const intention = text.trim().slice(0, 200);
+  await db.transaction('rw', db.days, async () => {
+    const { mainTaskId, ...cur } = await getDay(date);
+    const keepTask = !intention && mainTaskId;
+    await db.days.put({ ...cur, ...(keepTask ? { mainTaskId } : {}), intention, date, updatedAt: now() });
+  });
+}
