@@ -3,6 +3,7 @@
   "compilerOptions": { "strict": true },
   "imports": {
     "zod": "npm:zod@^3.25",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2",
     "@modelcontextprotocol/sdk/": "npm:/@modelcontextprotocol/sdk@^1.25/"
   }
 }
