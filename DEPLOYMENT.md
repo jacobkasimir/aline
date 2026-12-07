@@ -108,11 +108,13 @@ In the dashboard under **Authentication**:
 2. **Sign In / Providers → Email**: enabled; *Confirm email* **on**; *Secure email change* on.
    Minimum password length 8 (the app enforces letters and digits).
 3. **Emails → Templates.** Aline lets users type a 6-digit code instead of clicking a link. This
-   matters on iPhone: a link opens Safari, whose storage is separate from the installed app. Add
-   the code to these templates (keep the link as well):
-   - *Magic Link*: `<p>Dein Anmeldecode: <strong>{{ .Token }}</strong></p>`
-   - *Confirm signup*: `<p>Bestätigungscode: <strong>{{ .Token }}</strong></p>`
-   - *Reset Password*: `<p>Code zum Zurücksetzen: <strong>{{ .Token }}</strong></p>`
+   matters on iPhone: a link opens Safari, whose storage is separate from the installed app.
+   German templates with the code (`{{ .Token }}`) are in [`supabase/templates`](supabase/templates)
+   and referenced from `supabase/config.jsonc`. **Supabase allows custom templates only with your
+   own SMTP server (step 4)**; on the free plan with the built-in mailer the default English
+   templates (link only) stay active. Until then use e-mail + password in the installed app: confirm
+   the address once via the link (in any browser), then sign in with the password in the app.
+   Set *E-mail OTP length* to 6 (the app's code field expects 6 digits).
 4. **SMTP (strongly recommended for production):** Supabase's built-in mailer only sends a few
    messages per hour and only to team members. Under *Authentication → Emails → SMTP Settings*
    connect a provider (e.g. Postmark, Resend, Amazon SES, Brevo) with a sender on your domain.

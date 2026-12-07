@@ -282,13 +282,13 @@
       //   "sender_name": "Admin"
       // },
 
-      // Uncomment to customize email template
-      // "template": {
-      //   "invite": {
-      //     "subject": "You have been invited",
-      //     "content_path": "./supabase/templates/invite.html"
-      //   }
-      // },
+      // German templates that also contain the 6-digit code ({{ .Token }}): on iPhone a link opens
+      // Safari, whose storage is separate from the installed app, so the app lets users type the code.
+      "template": {
+        "confirmation": { "subject": "Aline: E-Mail-Adresse bestätigen", "content_path": "./supabase/templates/confirmation.html" },
+        "magic_link": { "subject": "Aline: Dein Anmeldecode", "content_path": "./supabase/templates/magic_link.html" },
+        "recovery": { "subject": "Aline: Passwort zurücksetzen", "content_path": "./supabase/templates/recovery.html" }
+      },
 
       // Uncomment to customize notification email template
       // "notification": {
