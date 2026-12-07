@@ -4,20 +4,12 @@ import { createOp, deleteOp, updateOp, type Entity } from '../ops.ts';
 import { newNote, newNoteFolder } from '../records.ts';
 import { ToolError, type Store } from '../store.ts';
 import { matches, norm, snippet } from '../text.ts';
+import { linksOf, need, opId, str, strings } from './common.ts';
 import { defineTool, SEARCH_FIRST } from './types.ts';
 
 const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
 const propertyValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.null()]);
 const properties = z.record(propertyValue);
-const opId = (store: Store) => `mcp-${store.newId()}`;
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-
-async function need(store: Store, table: 'notes' | 'noteFolders' | 'noteTemplates', id: string, what: string): Promise<Entity> {
-  const e = await store.get(table, id);
-  if (!e) throw new ToolError(`${what} not found: ${id}`);
-  return e;
-}
 
 type Vars = { title: string; date?: string; time?: string };
 
@@ -80,17 +72,7 @@ export const noteTools = [
     annotations: { readOnlyHint: true },
     async run({ id }, store) {
       const note = await need(store, 'notes', id, 'note');
-      const key = `note:${id}`;
-      const [links, notes, tasks] = await Promise.all([store.list('links'), store.list('notes'), store.list('tasks')]);
-      const titles = new Map<string, string>();
-      for (const n of notes) titles.set(`note:${n.id}`, str(n.data.title));
-      for (const t of tasks) titles.set(`task:${t.id}`, str(t.data.title));
-      const out = links.flatMap((l) => {
-        const outgoing = l.data.fromKey === key;
-        if (!outgoing && l.data.toKey !== key) return [];
-        const other = (outgoing ? l.data.to : l.data.from) as { type: string; id: string } | undefined;
-        return other ? [{ direction: outgoing ? 'outgoing' : 'incoming', type: other.type, id: other.id, title: titles.get(`${other.type}:${other.id}`) ?? null }] : [];
-      });
+      const out = await linksOf(store, 'note', id);
       return { ...note.data, id, links: out };
     },
   }),
