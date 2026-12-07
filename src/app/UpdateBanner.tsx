@@ -1,31 +1,50 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { flushAll } from './pendingSaves';
-import { isNative } from '../platform/platform';
+
+const CHECK_EVERY_MS = 60 * 60 * 1000;
 
 /**
- * Shows a non-blocking prompt when a new app version is waiting. The reload
- * only happens when the user chooses it, after pending saves are flushed.
- * Service-worker updates never touch IndexedDB.
+ * Shows a non-blocking prompt when a new app version (a new Cloudflare Pages deployment) is
+ * waiting. Nothing reloads on its own: the new version activates only when the user taps
+ * „Aktualisieren“, after pending editor saves are flushed. „Später“ keeps the current version
+ * until the next start. Service-worker updates never touch IndexedDB, so local data and the
+ * unsynchronised change queue survive every update.
  *
- * The native apps (Capacitor) serve the bundled files from the app package and update
- * through the app store / a new APK, so no service worker is registered there.
+ * An installed app can stay open for days, so besides the browser's own check on navigation
+ * the service worker is asked for updates every hour and whenever the app returns to the
+ * foreground; `sw.js` is served with `no-cache` (public/_headers).
  */
 export function UpdateBanner() {
   const [update, setUpdate] = useState<null | ((reload?: boolean) => Promise<void>)>(null);
   const [offlineReady, setOfflineReady] = useState(false);
   useEffect(() => {
-    if (isNative() || !('serviceWorker' in navigator) || import.meta.env.DEV) return;
+    if (!('serviceWorker' in navigator) || import.meta.env.DEV) return;
     let cancelled = false;
+    let interval: number | undefined;
+    let onVisible: (() => void) | undefined;
     import('virtual:pwa-register').then(({ registerSW }) => {
       if (cancelled) return;
       const updateSW = registerSW({
         onNeedRefresh: () => setUpdate(() => updateSW),
         onOfflineReady: () => setOfflineReady(true),
+        onRegisteredSW: (_url, reg) => {
+          if (!reg) return;
+          const check = () => {
+            if (navigator.onLine !== false && !reg.installing) void reg.update().catch(() => undefined);
+          };
+          interval = window.setInterval(check, CHECK_EVERY_MS);
+          onVisible = () => {
+            if (document.visibilityState === 'visible') check();
+          };
+          document.addEventListener('visibilitychange', onVisible);
+        },
       });
     }).catch(() => undefined);
     return () => {
       cancelled = true;
+      window.clearInterval(interval);
+      if (onVisible) document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
   useEffect(() => {
@@ -37,8 +56,8 @@ export function UpdateBanner() {
     return (
       <div className="update-banner toast" role="status">
         <RefreshCw size={16} />
-        <span className="toast-msg">Eine neue Version ist verfügbar.</span>
-        <button type="button" onClick={async () => { await flushAll(); await update(true); }}>Aktualisieren</button>
+        <span className="toast-msg">Eine neue Version von Aline ist verfügbar.</span>
+        <button type="button" onClick={async () => { await flushAll(); await update(true); }}>Jetzt aktualisieren</button>
         <button type="button" onClick={() => setUpdate(null)}>Später</button>
       </div>
     );

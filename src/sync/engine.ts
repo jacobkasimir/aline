@@ -8,12 +8,15 @@
  * - Transient failures back off exponentially with jitter. Nothing here blocks the UI:
  *   local writes are already committed.
  * - Triggers: start, local change (debounced), online, app becomes visible, manual, every
- *   60 s while visible. No background sync is assumed (iOS does not provide it).
+ *   60 s while visible, and a Realtime signal when another device changed data (the signal
+ *   carries no content; the engine then pulls incrementally). No background sync is assumed
+ *   (iOS does not provide it); the catch-up pull on start/focus/reconnect covers that.
  */
 import { db } from '../db/db';
-import { MAX_PUSH_OPS, PROTOCOL_VERSION, type PullResponse, type PushResponse, type SyncConflict } from '../../shared/sync/protocol.ts';
+import { MAX_PUSH_OPS, PROTOCOL_VERSION, type PullResponse } from '../../shared/sync/protocol.ts';
 import { entityKey } from '../../shared/sync/schema.ts';
-import { ApiError, api, isNetworkError } from './api';
+import { ApiError, isNetworkError } from './errors';
+import { remote } from './remote';
 import { applyChanges } from './apply';
 import { getConfig, patchConfig, setStatus } from './state';
 import { onOutboxChange, type OutboxRow, type SyncStatusCode } from './outbox';
@@ -74,7 +77,7 @@ async function pushAll(): Promise<void> {
     const t = Date.now();
     await db.syncOutbox.bulkUpdate(batch.map((r) => ({ key: r.seq!, changes: { sentAt: r.sentAt ?? t } })));
     const ops = batch.map(({ seq: _s, entityKey: _e, sentAt: _t, rejected: _r, ...op }) => op);
-    const res = await api<PushResponse>('/sync/push', { method: 'POST', body: { ops } });
+    const res = await remote().push(ops);
     const byId = new Map(res.results.map((r) => [r.opId, r]));
     await db.transaction('rw', db.syncOutbox, db.syncRevs, async () => {
       for (const row of batch) {
@@ -100,7 +103,7 @@ async function pullAll(): Promise<void> {
     const { cursor } = await getConfig();
     let res: PullResponse;
     try {
-      res = await api<PullResponse>(`/sync/pull?since=${cursor}&limit=500`);
+      res = await remote().pull(cursor, 500);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'cursor-expired') {
         // The server pruned deletions this device has not seen: controlled full resync.
@@ -115,7 +118,7 @@ async function pullAll(): Promise<void> {
 }
 
 async function refreshConflicts(): Promise<number> {
-  const { conflicts } = await api<{ conflicts: SyncConflict[] }>('/sync/conflicts');
+  const conflicts = await remote().conflicts();
   await db.transaction('rw', db.syncConflicts, async () => {
     await db.syncConflicts.clear();
     await db.syncConflicts.bulkPut(conflicts);
@@ -126,13 +129,13 @@ async function refreshConflicts(): Promise<number> {
 function statusForError(e: unknown): { status: SyncStatusCode; message: string; retry: boolean } {
   if (isNetworkError(e)) {
     const offline = (e as ApiError).code === 'offline';
-    return { status: offline ? 'offline' : 'unreachable', message: offline ? 'Keine Internetverbindung.' : 'Der Sync-Server ist nicht erreichbar.', retry: true };
+    return { status: offline ? 'offline' : 'unreachable', message: offline ? 'Keine Internetverbindung.' : 'Der Cloud-Dienst ist gerade nicht erreichbar.', retry: true };
   }
   if (e instanceof ApiError) {
-    if (e.code === 'revoked') return { status: 'revoked', message: 'Dieses Gerät wurde auf einem anderen Gerät entfernt.', retry: false };
-    if (e.status === 401) return { status: 'auth-required', message: 'Die Anmeldung ist abgelaufen. Bitte das Gerät neu koppeln.', retry: false };
-    if (e.code === 'protocol-mismatch') return { status: 'incompatible', message: 'App und Server verwenden unterschiedliche Sync-Versionen. Bitte beide aktualisieren.', retry: false };
-    if (e.code === 'no-server') return { status: 'unreachable', message: 'Unter dieser Adresse läuft kein Aline-Sync-Server.', retry: false };
+    if (e.code === 'revoked') return { status: 'revoked', message: 'Dieses Gerät wurde auf einem anderen Gerät aus dem Konto entfernt.', retry: false };
+    if (e.status === 401) return { status: 'auth-required', message: 'Die Anmeldung ist abgelaufen. Bitte melde dich erneut an — lokale Änderungen bleiben erhalten.', retry: false };
+    if (e.code === 'protocol-mismatch') return { status: 'incompatible', message: 'App und Cloud verwenden unterschiedliche Sync-Versionen. Bitte die App aktualisieren.', retry: false };
+    if (e.code === 'no-server') return { status: 'incompatible', message: 'Die Cloud-Datenbank ist nicht eingerichtet (Migrationen fehlen).', retry: false };
     if (e.status === 429) return { status: 'error', message: 'Zu viele Anfragen. Es wird später erneut versucht.', retry: true };
     return { status: 'error', message: `Serverfehler (${e.status}).`, retry: true };
   }
@@ -165,6 +168,32 @@ async function cycle(manual: boolean): Promise<void> {
   } finally {
     channel?.postMessage({ type: 'synced' });
   }
+}
+
+let realtimeOff: (() => void) | null = null;
+let realtimeUser: string | null = null;
+
+/**
+ * Subscribes to the account's revision counter (Realtime). Another device's change bumps it and
+ * this device pulls a few hundred milliseconds later. RLS restricts the stream to the own row.
+ */
+export async function connectRealtime(userId: string | null): Promise<void> {
+  if (userId === realtimeUser) return;
+  realtimeOff?.();
+  realtimeOff = null;
+  realtimeUser = userId;
+  if (!userId) return;
+  const { getClient } = await import('../cloud/client');
+  const client = await getClient();
+  if (realtimeUser !== userId) return;
+  const channel = client
+    .channel(`aline-sync-${userId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'sync_state', filter: `user_id=eq.${userId}` }, () => requestSync(400))
+    .subscribe((status) => {
+      // (Re)connected: catch up on anything missed while the socket was down.
+      if (status === 'SUBSCRIBED') requestSync(800);
+    });
+  realtimeOff = () => void client.removeChannel(channel);
 }
 
 /** Starts listeners once per tab. Safe to call when sync is not configured (it then does nothing). */
@@ -201,6 +230,7 @@ export function startSyncEngine(): () => void {
     document.removeEventListener('visibilitychange', onVisible);
     channel?.removeEventListener('message', onMessage);
     window.clearInterval(interval);
+    void connectRealtime(null);
   };
 }
 

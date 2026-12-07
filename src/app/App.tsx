@@ -7,6 +7,8 @@ import { ConfirmProvider } from '../ui/Dialog';
 import { Onboarding } from '../features/onboarding/Onboarding';
 import { Suspense, useEffect } from 'react';
 import { startSyncEngine } from '../sync/engine';
+import { AuthProvider } from '../cloud/auth';
+import { urlHasAuthCallback } from '../cloud/client';
 import { Loading } from '../ui/Basics';
 import { useStorageErrorToasts } from './saveErrors';
 
@@ -21,7 +23,7 @@ const FinancePage = lazy(() => import('../features/finance/FinancePage'));
 const InsightsPage = lazy(() => import('../features/insights/InsightsPage'));
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage'));
 const MorePage = lazy(() => import('../features/settings/MorePage'));
-const SyncSettings = lazy(() => import('../features/settings/SyncSettings'));
+const AccountSettings = lazy(() => import('../features/settings/AccountSettings'));
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -54,9 +56,15 @@ function Gate() {
   }, [settings.theme]);
   useEffect(() => startSyncEngine(), []);
   useStorageErrorToasts();
-  // A pairing link (QR code) on a fresh device goes straight to pairing; the data then comes from the server.
-  if (!settings.onboardingDone && /(?:^#|&)pair=/.test(location.hash)) {
-    return <div className="page page-narrow" style={{ paddingTop: 24 }}><Suspense fallback={<Loading />}><SyncSettings /></Suspense></div>;
+  // A fresh device that signs in (or opens an e-mail link) gets its content from the account,
+  // so the first-run flow is skipped in favour of the account page.
+  if (!settings.onboardingDone && (location.pathname.startsWith('/settings/account') || urlHasAuthCallback())) {
+    return (
+      <div className="page page-narrow onboarding-account">
+        <Suspense fallback={<Loading />}><AccountSettings /></Suspense>
+        <a className="btn btn-ghost" href="/" style={{ alignSelf: 'flex-start', marginTop: 16 }}>Zurück zur Einrichtung ohne Konto</a>
+      </div>
+    );
   }
   if (!settings.onboardingDone) return <Onboarding />;
   return (
@@ -84,11 +92,13 @@ export function App() {
     <ErrorBoundary>
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <AppProvider>
-          <ToastProvider>
-            <ConfirmProvider>
-              <Gate />
-            </ConfirmProvider>
-          </ToastProvider>
+          <AuthProvider>
+            <ToastProvider>
+              <ConfirmProvider>
+                <Gate />
+              </ConfirmProvider>
+            </ToastProvider>
+          </AuthProvider>
         </AppProvider>
       </BrowserRouter>
     </ErrorBoundary>

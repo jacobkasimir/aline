@@ -256,7 +256,8 @@ test('backup: export then restore after reset (full round trip)', async ({ page 
   // Valid restore from the ZIP
   await page.locator('#b-file').setInputFiles({ name: download.suggestedFilename(), mimeType: 'application/zip', buffer: zipBytes });
   await expect(page.getByText('Die Sicherung ist gültig.')).toBeVisible();
-  await page.getByRole('button', { name: 'Daten ersetzen …' }).click();
+  await expect(page.getByRole('button', { name: /^Zusammenführen \(\d+ hinzufügen\)$/ })).toBeEnabled();
+  await page.getByRole('button', { name: 'Ersetzen …' }).click();
   await page.locator('#confirm-text').fill('ERSETZEN');
   await page.getByRole('button', { name: 'Ersetzen', exact: true }).click();
   await expect(page.getByText('wiederhergestellt und überprüft')).toBeVisible();

@@ -46,7 +46,9 @@ export interface SyncConfigRow {
   initialDone: boolean;
   deviceId: string | null;
   deviceName: string;
+  /** Cloud account (Supabase user id) this device's data is synchronised with. */
   serverId: string | null;
+  /** E-mail address of that account (display only). */
   serverName: string | null;
   origin: string;
   cursor: number;
@@ -56,6 +58,8 @@ export interface SyncConfigRow {
   /** Sanitised, user-facing error detail (never tokens or payloads). */
   lastError: string | null;
   pairedAt: number | null;
+  /** Number of operations queued by the first transfer (progress display). */
+  transferTotal?: number;
 }
 
 export type SyncStateRow = SyncConfigRow;

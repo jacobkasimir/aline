@@ -84,7 +84,7 @@ export function SyncIndicator({ compact }: { compact?: boolean }) {
   const attention = ['conflicts', 'revoked', 'auth-required', 'incompatible', 'error'].includes(st);
   const label = st === 'pending' ? `${info.pending} ${info.pending === 1 ? 'Änderung wartet' : 'Änderungen warten'}` : STATUS_LABEL[st];
   return (
-    <Link to="/settings/sync" className={`sync-indicator${attention ? ' attention' : ''}`} title={`Synchronisierung: ${label}`} aria-label={`Synchronisierung: ${label}`}>
+    <Link to="/settings/account" className={`sync-indicator${attention ? ' attention' : ''}`} title={`Synchronisierung: ${label}`} aria-label={`Synchronisierung: ${label}`}>
       <StatusIcon status={st} size={compact ? 18 : 15} />
       {!compact && <span className="nav-label">{label}</span>}
     </Link>

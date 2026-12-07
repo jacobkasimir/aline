@@ -5,7 +5,7 @@ import { createSeries, createTask, deleteProject, createProject, editSeriesFrom,
 import { createGroup, createHabit, deleteGroup, moveGroup, setBinary, startTimer, pauseTimer, stopTimer, incrementMetric, setOutcome } from './habits';
 import { createFolder, createNote, createNoteFromTemplate, deleteFolder, moveFolder, saveAsTemplate, saveNote } from './notes';
 import { confirmPlanned, createRecurring, deleteTransactions, ensureDefaultCategories, generatePlanned, setBudget, carryBudgets } from './finance';
-import { createBackup, restoreBackup, validateBackup } from './backup';
+import { createBackup, mergeBackup, planMergeImport, restoreBackup, validateBackup } from './backup';
 import { updateSettings } from './settings';
 import { logId } from '../../domain/habits';
 import { loadDemoData, removeDemoData } from './starter';
@@ -212,6 +212,31 @@ describe('backup', () => {
     await expect(restoreBackup(report)).rejects.toThrow();
     const titles = (await db.tasks.toArray()).map((t) => t.title);
     expect(titles).toEqual(['Original']);
+  });
+  it('merge import adds only missing records and never overwrites or deletes', async () => {
+    await updateSettings({ displayName: 'Alt' });
+    const a = await createTask({ title: 'A' });
+    const b = await createTask({ title: 'B' });
+    const backup = JSON.stringify(await createBackup());
+    // After the backup: B is edited locally, C is new, A stays identical.
+    await updateTask(b.id, { title: 'B (neu)' });
+    const c = await createTask({ title: 'C' });
+    await updateSettings({ displayName: 'Neu' });
+    // The backup also contains a record this device no longer has.
+    const report = validateBackup(backup);
+    const extra = { ...report.data!.tasks![0]!, id: 'from-backup', title: 'Nur in der Sicherung' };
+    report.data!.tasks!.push(extra);
+    const plan = await planMergeImport(report);
+    expect(plan.tables.tasks).toEqual({ add: 1, identical: 1, kept: 1 });
+    expect(await db.tasks.count()).toBe(3); // the plan changes nothing
+    await mergeBackup(report);
+    expect((await db.tasks.toArray()).map((t) => t.title).sort()).toEqual(['A', 'B (neu)', 'C', 'Nur in der Sicherung']);
+    expect(await db.tasks.get(a.id)).toBeTruthy();
+    expect(await db.tasks.get(c.id)).toBeTruthy();
+    expect((await db.settings.get('app'))!.displayName).toBe('Neu');
+    // Importing the same file again adds nothing (no duplicates).
+    expect((await mergeBackup(report)).add).toBe(0);
+    expect(await db.tasks.count()).toBe(4);
   });
   it('rejects backups from newer schema versions', () => {
     expect(validateBackup(JSON.stringify({ format: 'aline-backup', formatVersion: 1, schemaVersion: 99, data: {} })).ok).toBe(false);

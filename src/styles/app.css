@@ -798,3 +798,21 @@ h2.period-nav-label { min-width: 9.5em; }
   .stat-grid > .card { padding: var(--s4); }
   .tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 28px; }
 }
+
+/* Account, migration and notification settings */
+.migration-options { display: grid; gap: var(--s3); }
+.migration-options .option-card { flex-direction: column; gap: var(--s2); cursor: default; }
+.migration-options .option-card h3 { margin: 0; font-size: 15px; }
+.auth-form { display: grid; gap: var(--s3); max-width: 420px; }
+.auth-form .btn { justify-self: start; }
+.danger-zone { border-color: color-mix(in srgb, var(--error) 35%, var(--border)); }
+.danger-zone .card-title { color: var(--error); }
+.link-btn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.link-btn:hover { color: var(--accent-hover, var(--accent)); }
+@media (pointer: coarse) { .link-btn { min-height: var(--tap); } }
+.list-plain { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.list-plain > li { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; justify-content: space-between; padding: var(--s2) 0; border-bottom: 1px solid var(--border-subtle); }
+.list-plain > li:last-child { border-bottom: 0; }
+/* A segmented control that spans its container and shares the width (narrow phones). */
+.segmented-fill { display: flex; width: 100%; }
+.segmented-fill button { flex: 1 1 0; min-width: 0; padding-inline: 8px; overflow: hidden; text-overflow: ellipsis; }

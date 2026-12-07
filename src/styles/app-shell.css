@@ -1,0 +1,43 @@
+/*
+ * App-shell behaviour for every platform (browser tab and installed PWA).
+ *
+ * Safe-area variables for the layout: --safe-top / --safe-right / --safe-bottom / --safe-left,
+ * from env(safe-area-inset-*) (requires viewport-fit=cover, set in index.html).
+ */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  /* Never zoom text on rotation (iOS) and never on focus: inputs use ≥16px on touch screens (app.css). */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Touch devices: no grey tap flash, double-tap-to-zoom disabled on controls (pinch zoom stays available). */
+@media (pointer: coarse) {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  :where(button, a, [role='button'], [role='tab'], [role='menuitem'], label, summary, input, select, textarea) {
+    touch-action: manipulation;
+  }
+}
+
+/* Installed app (home screen / dock): behave like an app, not a web page. */
+@media (display-mode: standalone), (display-mode: window-controls-overlay) {
+  html,
+  body {
+    /* No rubber-band bounce of the whole shell; inner scroll areas still scroll. */
+    overscroll-behavior: none;
+  }
+  body {
+    /* Long-press on UI chrome should not open the iOS link/image callout; text fields keep it. */
+    -webkit-touch-callout: none;
+  }
+  :is(input, textarea, [contenteditable='true'], .cm-content, .md-view) {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}

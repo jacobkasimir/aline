@@ -1,0 +1,9 @@
+# Cloudflare Pages project configuration (static PWA, no Pages Functions).
+# Production and preview builds are created by Cloudflare's Git integration:
+#   build command:  npm run build
+#   output folder:  dist
+# Build-time variables (VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_VAPID_PUBLIC_KEY)
+# are set in the Pages dashboard per environment, see DEPLOYMENT.md. Nothing secret belongs here.
+name = "aline"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"

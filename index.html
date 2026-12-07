@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#F7F8FA" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#121218" media="(prefers-color-scheme: dark)" />
     <meta name="format-detection" content="telephone=no" />
-    <meta name="description" content="Aline – ein ruhiger, geordneter Ort für deinen Alltag. Lokal, privat, offline." />
+    <meta name="description" content="Aline – ein ruhiger, geordneter Ort für deinen Alltag. Funktioniert offline, mit optionaler Synchronisierung." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Aline" />
@@ -14,19 +14,7 @@
     <link rel="icon" href="/icon.svg?v=3" type="image/svg+xml" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/aline-v3-apple-touch-180.png" />
     <title>Aline</title>
-    <script>
-      // Apply the stored theme before first paint to avoid a flash.
-      try {
-        var p = localStorage.getItem('aline.themeHint');
-        var dark = p === 'dark' || (p !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        // An explicit theme overrides the media-based theme-color pair above.
-        if (p === 'dark' || p === 'light') {
-          var metas = document.querySelectorAll('meta[name="theme-color"]');
-          for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', dark ? '#121218' : '#F7F8FA');
-        }
-      } catch (e) {}
-    </script>
+    <script src="/theme-boot.js"></script>
   </head>
   <body>
     <div id="root"></div>

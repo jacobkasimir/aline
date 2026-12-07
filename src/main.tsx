@@ -7,7 +7,8 @@ import { App } from './app/App';
 import './app/install';
 import { db } from './db/db';
 import { FatalError } from './app/FatalError';
-import { initPlatform } from './platform';
+import './styles/app-shell.css';
+import { followThemeWithThemeColor } from './app/themeColor';
 
 const root = createRoot(document.getElementById('root')!);
 
@@ -23,9 +24,11 @@ async function boot() {
     root.render(<FatalError kind={name === 'VersionError' ? 'version' : name === 'UpgradeError' ? 'migration' : 'open'} detail={String((e as Error)?.message ?? e)} />);
     return;
   }
-  // Native shell setup (permissions cache, back button, status bar, notification schedule).
-  // Bounded wait so a slow plugin can never block the first render.
-  await Promise.race([initPlatform().catch(() => undefined), new Promise((r) => setTimeout(r, 1500))]);
+  try {
+    followThemeWithThemeColor();
+  } catch {
+    /* cosmetic */
+  }
   db.on('versionchange', () => {
     // Another tab opened a newer schema: close so its upgrade can proceed, then reload.
     db.close();
