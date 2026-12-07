@@ -14,9 +14,10 @@ The application builds and runs. Every milestone from the brief has a working im
 | 6 Cross-app (search, palette, quick capture, reminders inbox + notifications + .ics, focus, planning flow, weekly review, insights, backup centre) | Done |
 | 7 Hardening (a11y basics, responsive checks at 360 px, empty/error states, offline, migration test, multi-tab, lint) | Partly done; see open items |
 | 8 Premium icon (master SVG, reproducible export, maskable safe zone, versioned assets) | Done, checked by `npm run icons:check` and visually in the browser |
-| 9 Optional sync (outbox middleware, self-hosted server, pairing, conflicts, first transfer) | Done; unit, server and two-context browser tests. Real phones over HTTPS not yet tested |
+| 9 Optional sync (outbox middleware, conflicts, first transfer) | Done; transport replaced in milestone 12 |
 | 11 Obsidian-style notes (Markdown + properties, [[links]] to notes/tasks, sidebar explorer, vault ZIP export/import), one-tap habit status + colour heatmap, user-designed icon | Done; unit, service and browser tests |
-| 10 MCP connection (Streamable HTTP + stdio, OAuth 2.1 with owner consent, empty tool registry) | Done; handshake tested with the MCP SDK client. No Claude client tested yet |
+| 10 MCP connection (empty tool registry) | Removed in milestone 12 together with the self-hosted server (it exposed no data or tools) |
+| 12 Migration to one PWA on Cloudflare Pages + Supabase (2026-12-07): Capacitor/Docker/Node server/Netlify removed; Supabase Auth (guest mode, password, e-mail code, reset), Postgres sync with RLS + Realtime, first-sign-in merge, Web Push via Edge Functions + cron with quiet hours, merge import, update prompt with hourly checks, CSP/cache headers | Done in code; SQL tested in PGlite (RLS, RPCs, merge parity, two devices, push dispatcher). Not yet run against a real Supabase project or deployed – see DEPLOYMENT.md |
 
 ## Architectural decisions
 

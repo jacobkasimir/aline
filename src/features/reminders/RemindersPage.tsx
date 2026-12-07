@@ -78,7 +78,7 @@ function RescheduleDialog({ r, onClose }: { r: Reminder; onClose: () => void }) 
 
 export default function RemindersPage() {
   const s = useSettings();
-  const native = scheduledNotificationsAvailable();
+  const push = scheduledNotificationsAvailable();
   const today = useToday();
   const now = useNow(15_000);
   const toast = useToast();
@@ -97,8 +97,8 @@ export default function RemindersPage() {
     setSupport(res);
     if (res === 'granted') {
       await updateSettings({ notificationsEnabled: true });
-      toast(native ? 'Benachrichtigungen aktiviert' : 'Benachrichtigungen aktiviert (solange Aline geöffnet ist)');
-    } else if (res === 'denied') toast(native ? 'Benachrichtigungen wurden blockiert. Du kannst sie in den Systemeinstellungen für Aline erlauben.' : 'Benachrichtigungen wurden im Browser blockiert.', { kind: 'error' });
+      toast(push ? 'Benachrichtigungen aktiviert' : 'Benachrichtigungen aktiviert (solange Aline geöffnet ist)');
+    } else if (res === 'denied') toast('Benachrichtigungen wurden blockiert. Du kannst sie in den Website- bzw. Systemeinstellungen erlauben.', { kind: 'error' });
   };
 
   return (
@@ -110,14 +110,14 @@ export default function RemindersPage() {
       <div className="stack-lg">
         <Callout kind="info">
           <strong>So funktionieren Erinnerungen in Aline:</strong> Fällige Erinnerungen erscheinen zuverlässig hier und auf der Startseite — auch verpasste, sobald du die App wieder öffnest.{' '}
-          {native
-            ? <>In der installierten App plant Aline Benachrichtigungen beim System ein — sie kommen <em>auch, wenn Aline geschlossen ist</em> (bis zu 64 kommende Termine bzw. 35 Tage im Voraus; öffne die App gelegentlich, damit weitere eingeplant werden).</>
-            : <>Im Browser sind Systembenachrichtigungen nur möglich, <em>solange Aline geöffnet ist</em>; ein geschlossener Browser kann keine lokalen Benachrichtigungen planen.</>}{' '}
+          {push
+            ? <>Auf diesem Gerät sind Push-Benachrichtigungen aktiv: sie kommen über den Aline-Server <em>auch, wenn Aline geschlossen ist</em> (in der Regel innerhalb einer Minute; Ruhezeiten werden beachtet). Neue oder geänderte Erinnerungen müssen dafür erst synchronisiert sein.</>
+            : <>Ohne Push sind Systembenachrichtigungen nur möglich, <em>solange Aline geöffnet ist</em>. Benachrichtigungen bei geschlossener App gibt es mit einem Konto über <Link to="/settings/notifications">Einstellungen → Benachrichtigungen</Link>.</>}{' '}
           Verlass dich bei Medikamenten oder anderen zeitkritischen Dingen nicht allein auf Aline — der .ics-Export überträgt Termine in deinen Kalender.
         </Callout>
         <div className="card row-wrap" style={{ justifyContent: 'space-between' }}>
           <div className="row">{s.notificationsEnabled && support === 'granted' ? <Bell size={18} color="var(--success)" /> : <BellOff size={18} color="var(--text-secondary)" />}
-            <span className="small">{support === 'unsupported' ? 'Dieser Browser unterstützt keine Benachrichtigungen. Erinnerungen erscheinen nur in der App.' : support === 'denied' ? (native ? 'Benachrichtigungen sind blockiert. Erlaube sie in den Systemeinstellungen für Aline.' : 'Benachrichtigungen sind im Browser blockiert. Du kannst sie in den Website-Einstellungen des Browsers erlauben.') : s.notificationsEnabled && support === 'granted' ? (native ? 'Benachrichtigungen sind aktiv und kommen auch bei geschlossener App.' : 'Systembenachrichtigungen sind aktiv, solange Aline geöffnet ist.') : 'Systembenachrichtigungen sind aus.'}</span>
+            <span className="small">{support === 'unsupported' ? 'Dieser Browser unterstützt keine Benachrichtigungen. Erinnerungen erscheinen nur in der App.' : support === 'denied' ? 'Benachrichtigungen sind blockiert. Du kannst sie in den Website-Einstellungen des Browsers (bzw. in den Systemeinstellungen der installierten App) erlauben.' : s.notificationsEnabled && support === 'granted' ? (push ? 'Benachrichtigungen sind aktiv und kommen per Push auch bei geschlossener App.' : 'Systembenachrichtigungen sind aktiv, solange Aline geöffnet ist.') : 'Systembenachrichtigungen sind aus.'}</span>
           </div>
           {support !== 'unsupported' && support !== 'denied' && (s.notificationsEnabled && support === 'granted'
             ? <button className="btn btn-sm" onClick={() => updateSettings({ notificationsEnabled: false })}>Deaktivieren</button>

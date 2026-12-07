@@ -13,15 +13,20 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
-      includeAssets: ['icon.svg', 'favicon.ico', 'apple-touch-icon.png', 'icons/*.png', 'sw-notifications.js'],
+      includeAssets: ['icon.svg', 'favicon.ico', 'apple-touch-icon.png', 'icons/*.png', 'sw-notifications.js', 'theme-boot.js'],
       manifest: {
         name: 'Aline',
         short_name: 'Aline',
         description: 'Ein ruhiger, geordneter Ort für deinen Alltag.',
+        id: '/',
         lang: 'de',
+        dir: 'ltr',
         start_url: '/',
         scope: '/',
         display: 'standalone',
+        display_override: ['standalone', 'minimal-ui'],
+        orientation: 'any',
+        categories: ['productivity', 'lifestyle', 'finance'],
         background_color: '#F7F8FA',
         theme_color: '#F7F8FA',
         icons: [
@@ -35,9 +40,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         navigateFallback: '/index.html',
-        // Server pages and endpoints must reach the network, never the cached SPA shell
-        // (otherwise the OAuth consent page or /authorize would show the app instead).
-        navigateFallbackDenylist: [/^\/api\//, /^\/mcp/, /^\/oauth\//, /^\/\.well-known\//, /^\/(authorize|token|register|revoke)(\/|$)/],
+        // Files served by Cloudflare Pages itself must never be answered with the SPA shell.
+        navigateFallbackDenylist: [/^\/\.well-known\//, /^\/_headers$/, /^\/_redirects$/],
         cleanupOutdatedCaches: true,
         importScripts: ['sw-notifications.js'],
       },
@@ -45,7 +49,7 @@ export default defineConfig({
   ],
   test: {
     environment: 'jsdom',
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'shared/**/*.test.ts', 'server/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'shared/**/*.test.ts', 'tests/sql/**/*.test.ts'],
     setupFiles: ['src/test/setup.ts'],
   },
 });

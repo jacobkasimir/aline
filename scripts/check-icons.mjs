@@ -43,7 +43,8 @@ function decodeRgba(buf) {
 
 const manifest = JSON.parse(readFileSync(`${dist}manifest.webmanifest`, 'utf8'));
 ok(manifest.name === 'Aline' && manifest.short_name === 'Aline', 'Manifest name unchanged (Aline)');
-ok(manifest.start_url === '/' && manifest.scope === '/' && manifest.id === undefined, 'PWA identity unchanged (start_url/scope "/", no new id)');
+// `id: '/'` resolves to the same identity as the default (start_url "/"), so installs keep their identity.
+ok(manifest.start_url === '/' && manifest.scope === '/' && (manifest.id === undefined || manifest.id === '/'), 'PWA identity unchanged (start_url/scope/id "/")');
 ok(manifest.display === 'standalone', 'display: standalone');
 
 for (const icon of manifest.icons) {
@@ -87,7 +88,8 @@ ok(outside === 0, `maskable symbol inside the safe zone (${outside} pixels outsi
 
 const sw = readFileSync(`${dist}sw.js`, 'utf8');
 for (const f of ['favicon.ico', 'icon.svg', ...manifest.icons.map((i) => i.src)]) ok(sw.includes(`"${f}"`), `precached: ${f}`);
-ok(sw.includes('oauth') && sw.includes('api'), 'service worker excludes server routes from the SPA fallback');
+ok(sw.includes('sw-notifications.js'), 'service worker imports the Web Push handler');
+ok(existsSync(dist + '_headers') && readFileSync(dist + '_headers', 'utf8').includes('/sw.js\n  Cache-Control: no-cache'), 'Cloudflare _headers keep sw.js uncached');
 
 if (fail.length) {
   console.error(`\n✗ ${fail.length} Prüfung(en) fehlgeschlagen:\n  - ${fail.join('\n  - ')}`);

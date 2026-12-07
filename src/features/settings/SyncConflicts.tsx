@@ -11,7 +11,7 @@ import { useToast } from '../../ui/Toast';
 import { formatMoney } from '../../domain/money';
 import { markdownPlainText } from '../../domain/markdown';
 import type { NoteProperties } from '../../db/types';
-import { api } from '../../sync/api';
+import { remote } from '../../sync/remote';
 import { runSync } from '../../sync/engine';
 import { isUnset, type SyncConflict } from '../../../shared/sync/protocol.ts';
 import type { SyncTable } from '../../../shared/sync/schema.ts';
@@ -70,7 +70,7 @@ function ConflictItem({ c }: { c: SyncConflict }) {
         const devTitle = (c.fields.title?.device ?? c.snapshot?.title ?? title) as string;
         await createNote({ title: `${devTitle} (Konfliktkopie von ${c.deviceName})`, body: typeof dev === 'string' ? dev : '', properties: (c.snapshot?.properties as NoteProperties | undefined) ?? {}, folderId: (c.snapshot?.folderId as string | null | undefined) ?? null });
       }
-      await api(`/sync/conflicts/${encodeURIComponent(c.id)}/resolve`, { method: 'POST', body: { choice } });
+      await remote().resolve(c.id, { choice });
       await db.syncConflicts.delete(c.id);
       toast('Konflikt gelöst');
       void runSync(true);

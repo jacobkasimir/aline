@@ -1,0 +1,35 @@
+# Cloudflare Pages response headers (https://developers.cloudflare.com/pages/configuration/headers/).
+# The Supabase project is reached at https://<ref>.supabase.co (REST, Auth, Edge Functions) and
+# wss://<ref>.supabase.co (Realtime). If you use a custom Supabase domain, add it to connect-src.
+# img-src allows https: because notes may embed external images (as before the migration).
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self'; manifest-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
+  Cross-Origin-Opener-Policy: same-origin
+  Strict-Transport-Security: max-age=31536000
+
+# Hashed build assets never change: cache them forever.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The service worker, its helpers, the manifest and the HTML shell must always be revalidated,
+# otherwise installed apps would not see new deployments.
+/sw.js
+  Cache-Control: no-cache
+/workbox-*.js
+  Cache-Control: no-cache
+/sw-notifications.js
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache
+  Content-Type: application/manifest+json
+/index.html
+  Cache-Control: no-cache
+/
+  Cache-Control: no-cache
+/theme-boot.js
+  Cache-Control: no-cache
+

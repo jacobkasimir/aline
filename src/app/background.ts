@@ -5,7 +5,7 @@ import { carryBudgets, generatePlanned } from '../db/services/finance';
 import { needsNotification, dueAt } from '../domain/reminders';
 import { monthKey, type DateKey } from '../domain/dates';
 import type { AppSettings } from '../db/types';
-import { showNotification } from './notifications';
+import { reminderTag, showNotification } from './notifications';
 
 /**
  * Claims the right to notify for a reminder atomically, so several open tabs
@@ -25,7 +25,7 @@ export async function checkReminders(notify: boolean): Promise<void> {
   const due = await db.reminders.where('status').equals('active').filter((r) => needsNotification(r, t)).toArray();
   for (const r of due) {
     if (!(await claim(r.id, t))) continue;
-    if (notify) await showNotification(r.title, 'Erinnerung aus Aline', `/reminders?r=${r.id}`, r.id);
+    if (notify) await showNotification(r.title, 'Erinnerung aus Aline', `/reminders?r=${r.id}`, reminderTag(r.id));
   }
 }
 

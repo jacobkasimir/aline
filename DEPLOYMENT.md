@@ -1,0 +1,300 @@
+# Deploying Aline
+
+Aline is one static PWA (Cloudflare Pages) plus an optional Supabase project (accounts, sync,
+Web Push). Without Supabase the app runs fully in guest mode: all data stays in the browser.
+
+> **Status of this repository:** everything below is prepared in code (migrations, Edge
+> Functions, headers, manifest). No Cloudflare account, Supabase project, DNS record or secret
+> has been created by the migration work. You do the steps below yourself, once.
+
+What you need: a GitHub account with this repository, Node.js 20+, and about 45 minutes.
+Commands are run in the repository folder. Placeholders look like `<project-ref>`.
+
+| Piece | Where | Public? |
+| --- | --- | --- |
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_VAPID_PUBLIC_KEY` | Cloudflare Pages build variables | yes, compiled into the JS bundle |
+| `VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_SUBJECT`, `CRON_SECRET`, `ALLOWED_ORIGINS` | Supabase Edge Function secrets | no |
+| `aline_project_url`, `aline_cron_secret` | Supabase Vault (read by the cron job) | no |
+| service-role / secret key | only inside Supabase (injected into Edge Functions automatically) | **never** put it anywhere else |
+
+---
+
+## 1. Create a Cloudflare account
+
+1. Go to <https://dash.cloudflare.com/sign-up>, sign up with e-mail and password, and confirm the e-mail.
+2. Enable two-factor authentication (*My Profile → Authentication*). The account will control your
+   production domain.
+3. No paid plan is needed: Cloudflare Pages' free plan covers this app (static files, unlimited
+   requests, 500 builds/month).
+
+## 2. Connect the GitHub repository
+
+1. In the Cloudflare dashboard open **Workers & Pages → Create → Pages → Connect to Git**.
+2. Authorise the *Cloudflare Workers and Pages* GitHub app. Grant it access to **only this
+   repository**.
+3. Select the repository and continue to the build settings (next section).
+
+Result: every push to `main` deploys production; every other branch and every pull request gets
+its own preview URL (`https://<branch>.<project>.pages.dev`). Preview deployments are not indexed
+by search engines.
+
+## 3. Deploy the frontend
+
+Build settings in the "Set up builds and deployments" screen:
+
+| Setting | Value |
+| --- | --- |
+| Framework preset | *None* (or *Vite*) |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+| Root directory | *(empty)* |
+| Environment variable `NODE_VERSION` | `22` |
+
+Leave the three `VITE_*` variables empty for a first, guest-only deployment, or add them now if
+you already did steps 4 and 8 (*Settings → Variables and Secrets*, add them for **Production**
+and **Preview**; they are build-time values, so trigger a new deployment after changing them).
+
+Click **Save and Deploy**. After about a minute the app is live at `https://<project>.pages.dev`.
+
+What the repository already configures:
+
+- **SPA routing:** there is no `404.html`, so Cloudflare Pages serves `index.html` for unknown
+  paths (e.g. `/notes/123`). Inside the installed app the service worker does the same offline.
+- **Headers:** [`public/_headers`](public/_headers) sets a Content-Security-Policy (only your own
+  origin and `*.supabase.co` may be contacted), HSTS, `nosniff`, a strict referrer policy, and
+  caching (`/assets/*` immutable, `sw.js` / `index.html` / manifest always revalidated so updates
+  reach installed apps).
+- **HTTPS:** Pages always serves HTTPS; the service worker, Web Push and installation require it.
+- `wrangler.toml` documents the output folder. A manual deployment without Git is possible with
+  `npm run deploy:preview` (runs `wrangler pages deploy dist`, asks you to log in).
+
+**Custom domain (optional):** *Pages project → Custom domains → Set up a domain*. If the domain is
+on Cloudflare DNS the record is created for you. Afterwards update the Supabase URLs (step 5) and
+`ALLOWED_ORIGINS` (step 7) to the new origin.
+
+**Moving from the old Netlify site:** browser storage belongs to an origin, so data does not move
+by itself. On the old URL open *Einstellungen → Sicherung & Daten → Alles exportieren*, then on the
+new URL import the file (*Zusammenführen*) – or sign in on both and let sync carry it. Details in
+[docs/MIGRATION.md](docs/MIGRATION.md).
+
+## 4. Create the Supabase project
+
+1. Sign up at <https://supabase.com/dashboard>, enable two-factor authentication.
+2. **New project**: pick a name (e.g. `aline`), a strong database password (store it in a password
+   manager – you need it for `supabase link`), and the region closest to you (e.g. *Frankfurt* /
+   `eu-central-1` for Germany).
+3. When the project is ready, open *Project Settings → API* (or *API Keys*) and note:
+   - **Project URL** `https://<project-ref>.supabase.co` → `VITE_SUPABASE_URL`
+   - **Publishable key** (`sb_publishable_…`; older projects: the *anon* key) →
+     `VITE_SUPABASE_PUBLISHABLE_KEY`
+
+   Do **not** copy the *secret* / *service_role* key anywhere: it bypasses row-level security.
+4. Install the CLI and link this folder:
+
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <project-ref>
+   ```
+
+## 5. Configure authentication
+
+In the dashboard under **Authentication**:
+
+1. **URL Configuration**
+   - *Site URL*: `https://<project>.pages.dev` (or your custom domain).
+   - *Redirect URLs*: add `https://<project>.pages.dev/**`, your custom domain with `/**`, and –
+     if you want to sign in on preview deployments – `https://*.<project>.pages.dev/**`. For local
+     development also `http://localhost:5173/**` and `http://localhost:4173/**`.
+2. **Sign In / Providers → Email**: enabled; *Confirm email* **on**; *Secure email change* on.
+   Minimum password length 8 (the app enforces letters and digits).
+3. **Emails → Templates.** Aline lets users type a 6-digit code instead of clicking a link. This
+   matters on iPhone: a link opens Safari, whose storage is separate from the installed app. Add
+   the code to these templates (keep the link as well):
+   - *Magic Link*: `<p>Dein Anmeldecode: <strong>{{ .Token }}</strong></p>`
+   - *Confirm signup*: `<p>Bestätigungscode: <strong>{{ .Token }}</strong></p>`
+   - *Reset Password*: `<p>Code zum Zurücksetzen: <strong>{{ .Token }}</strong></p>`
+4. **SMTP (strongly recommended for production):** Supabase's built-in mailer only sends a few
+   messages per hour and only to team members. Under *Authentication → Emails → SMTP Settings*
+   connect a provider (e.g. Postmark, Resend, Amazon SES, Brevo) with a sender on your domain.
+5. *Rate Limits*: the defaults are fine; keep *e-mails per hour* above the number of sign-ups you
+   expect.
+
+Local development uses [`supabase/config.jsonc`](supabase/config.jsonc) (`npx supabase start`);
+it mirrors these settings for `localhost`.
+
+## 6. Apply the database migrations
+
+```bash
+npx supabase db push
+```
+
+This applies, in order, the files in [`supabase/migrations`](supabase/migrations):
+
+| Migration | Contents |
+| --- | --- |
+| `…100000_sync.sql` | devices, `sync_entities` (one row per record, JSON + revision), idempotency log, conflicts; RLS on every table; the `sync_push` / `sync_pull` / conflict RPCs |
+| `…100100_push.sql` | push subscriptions, notification settings (quiet hours, time zone), delivery log; dispatcher functions callable only by the service role |
+| `…100200_realtime.sql` | adds the content-free `sync_state` table to Realtime (devices are only told "something changed") |
+| `…100300_cron.sql` | enables `pg_cron` + `pg_net`, schedules the push dispatcher (every minute) and weekly cleanup |
+
+Check afterwards: *Database → Tables* shows RLS **enabled** on every table, and *Advisors →
+Security* reports no errors. The repository tests the same SQL against a real Postgres
+(`npm run test:sql`): RLS isolation between users, idempotency, merges, conflicts, push claims.
+
+## 7. Configure the secrets
+
+Generate a random cron secret (any 32+ random characters):
+
+```bash
+openssl rand -hex 32
+```
+
+Set the Edge Function secrets (VAPID values come from step 8; you can set them together):
+
+```bash
+npx supabase secrets set \
+  CRON_SECRET=<random-hex> \
+  ALLOWED_ORIGINS=https://<project>.pages.dev,https://<your-domain> \
+  VAPID_SUBJECT=mailto:<your-address> \
+  VAPID_PUBLIC_KEY=<public-key> \
+  VAPID_PRIVATE_KEY=<private-key>
+```
+
+`SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are injected into Edge
+Functions by Supabase; do not set them yourself.
+
+Store the same cron secret and the project URL in **Vault** (SQL editor in the dashboard):
+
+```sql
+select vault.create_secret('https://<project-ref>.supabase.co', 'aline_project_url');
+select vault.create_secret('<the same random-hex>', 'aline_cron_secret');
+```
+
+Deploy the Edge Functions:
+
+```bash
+npx supabase functions deploy push-dispatch --no-verify-jwt   # called by cron with CRON_SECRET
+npx supabase functions deploy push-test                       # requires a signed-in user
+npx supabase functions deploy delete-account                  # requires a signed-in user
+```
+
+Finally add the build variables in Cloudflare Pages (*Settings → Variables and Secrets*, both
+Production and Preview) and redeploy (*Deployments → … → Retry deployment*, or push a commit):
+
+```
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_…
+VITE_VAPID_PUBLIC_KEY=<public-key>
+```
+
+For local development copy [`.env.example`](.env.example) to `.env.local` and fill in the same
+three values (`.env.local` is git-ignored).
+
+## 8. Configure Web Push and VAPID keys
+
+Web Push needs one key pair per deployment ("VAPID"). Generate it once:
+
+```bash
+npx web-push generate-vapid-keys
+```
+
+- Public key → `VAPID_PUBLIC_KEY` (function secret) **and** `VITE_VAPID_PUBLIC_KEY` (Pages build
+  variable). Both must be identical.
+- Private key → `VAPID_PRIVATE_KEY` (function secret only).
+- `VAPID_SUBJECT` → `mailto:` address or `https://` URL where push services can reach you.
+
+Keep the pair stable. If you ever replace it, every device's subscription becomes invalid; the app
+detects the changed key and re-subscribes the next time the user opens *Einstellungen →
+Benachrichtigungen* and taps *Auf diesem Gerät aktivieren*.
+
+Platform notes users see in the app:
+
+- **iPhone / iPad (iOS 16.4+):** push works only after *Teilen → Zum Home-Bildschirm* and opening
+  Aline from the home screen. The app shows these steps and never asks for permission in a
+  Safari tab.
+- **Android, Windows, macOS (Chrome, Edge, Firefox, Safari 16+):** works in the browser and in the
+  installed app.
+- Permission is requested only after the user taps *Aktivieren* on that device.
+- Guests (no account) get notifications only while Aline is open; the app says so.
+
+## 9. Activate scheduled reminders
+
+The cron migration already scheduled the jobs; they start working as soon as both Vault secrets
+(step 7) exist. Verify in the SQL editor:
+
+```sql
+select jobname, schedule, active from cron.job;                       -- aline-push-dispatch, aline-prune
+select status, return_message, start_time from cron.job_run_details
+  order by start_time desc limit 5;                                   -- should be "succeeded"
+select status_code, created from net._http_response order by created desc limit 5;  -- 200
+```
+
+How it works: reminders sync to the server like any other record. Every minute the dispatcher
+claims reminders whose time has come (idempotently – each occurrence is sent at most once, with
+up to 3 retries), skips users in their quiet hours (evaluated in the user's IANA time zone, so DST
+is handled), sends one push per enabled device and removes subscriptions the push service
+reports as expired. Notifications therefore arrive within about a minute of the due time.
+
+To pause all push delivery: `select cron.unschedule('aline-push-dispatch');`
+(re-enable by running the `cron.schedule` statement from the migration again).
+
+## 10. Test the production application
+
+Work through this list on the production URL after each significant release.
+
+**PWA**
+- [ ] Chrome DevTools → *Application → Manifest*: no errors, icons shown, "Installable".
+- [ ] Install on desktop (address-bar install icon) and on Android (*App installieren*); on iPhone
+      via *Teilen → Zum Home-Bildschirm*. The app opens standalone, without browser UI.
+- [ ] Airplane mode → open the installed app: it starts and shows your data.
+- [ ] Push a trivial commit; within an hour (or on the next app start) the app shows *„Eine neue
+      Version von Aline ist verfügbar“*; *Später* keeps working, *Jetzt aktualisieren* reloads
+      without losing a note being edited.
+
+**Accounts and sync** (use two devices, e.g. phone + computer)
+- [ ] Register with e-mail + password; the confirmation e-mail arrives; the code works in the
+      installed iPhone app.
+- [ ] Sign in with an e-mail code only (passwordless); sign out; *Passwort vergessen* → reset.
+- [ ] First sign-in on a device that already has data: the dialog offers *Zusammenführen*,
+      *Nur Kontodaten verwenden* (asks for an export first) and *Sicherung exportieren*; after
+      merging there are no duplicates.
+- [ ] Create a task on the phone → it appears on the computer within seconds (Realtime) without
+      reloading. Complete it on the computer → the phone updates.
+- [ ] Phone offline: edit a note → the status shows *Offline* / *Änderungen warten*; back online it
+      syncs by itself.
+- [ ] Edit the same note on both devices while one is offline → a conflict appears in *Konto &
+      Synchronisierung*; both versions are shown; choosing one resolves it on both devices.
+- [ ] Data isolation: sign in with a second account in a private window – it sees none of the
+      first account's data.
+
+**Notifications**
+- [ ] *Einstellungen → Benachrichtigungen → Auf diesem Gerät aktivieren* on each device; *Test senden*
+      arrives on all enabled devices.
+- [ ] A reminder 3 minutes ahead, then close the app completely → notification arrives; tapping it
+      opens the reminder.
+- [ ] Quiet hours covering "now" → no notification until they end.
+
+**Data**
+- [ ] *Sicherung & Daten → Alles exportieren* downloads a ZIP; *Nur Sicherung (.json)* a JSON;
+      *Finanzen → CSV* a CSV.
+- [ ] Import the JSON again → preview shows "0 neue Einträge … identisch"; nothing is duplicated.
+- [ ] *Konto löschen* asks for an export, then removes the account; signing in again fails, and the
+      local data remains on the device as a guest.
+
+**Security spot checks**
+- [ ] `curl -sI https://<project>.pages.dev | grep -i content-security` shows the CSP.
+- [ ] Search the deployed JS for `service_role` / `sb_secret_` → no match.
+
+---
+
+## Operations
+
+- **Rollback:** Cloudflare Pages → *Deployments* → pick an older deployment → *Rollback*. Database
+  migrations are additive; there is no automatic down-migration.
+- **Backups:** Supabase takes daily backups on paid plans. Users can always export everything
+  themselves.
+- **Logs:** Edge Functions log only counts (sent / failed / removed), never reminder text or
+  financial data.
+- **Costs:** Cloudflare Pages free plan; Supabase free plan suffices for personal use (note: free
+  projects pause after a week without activity – sync then reports "Server nicht erreichbar" until
+  you resume the project in the dashboard; local data is unaffected).

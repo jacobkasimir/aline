@@ -2,7 +2,7 @@
 
 *Ein ruhiger, geordneter Ort für deinen Alltag.* (A calm, orderly place for your everyday life.)
 
-Aline is a local-first life-management PWA: daily dashboard, tasks and reminders, habit tracking, structured notes with fields, and manual personal finance. Everything is stored in the browser (IndexedDB) and works offline. Optionally, a small **self-hosted** server synchronises devices (e.g. Mac and phone) and offers an MCP endpoint for Claude — there is no Aline cloud, no analytics and no runtime CDN dependency. **The user interface is in German**; this documentation is in English and quotes German UI labels with their English meaning in parentheses.
+Aline is a local-first life-management PWA: daily dashboard, tasks and reminders, habit tracking, Markdown notes, and manual personal finance. Everything is stored in the browser (IndexedDB) and works offline, without an account. **Optionally** you can create an account (Supabase Auth) and your data then synchronises automatically between all your devices – phone, tablet, computer – with real push notifications for reminders. One codebase, installed from the browser on iPhone, Android, Windows and macOS; hosted as static files on Cloudflare Pages. No analytics, no third-party tracking, no runtime CDN. **The user interface is in German**; this documentation is in English and quotes German UI labels with their English meaning in parentheses.
 
 ## Quick start
 
@@ -13,22 +13,25 @@ npm run build        # type-check + production build into dist/
 npm run preview      # serve the production build on http://localhost:4173 (service worker active)
 ```
 
-### Optional: sync + MCP server
+### Optional: accounts, sync and push
 
-```bash
-npm run build && npm run server   # app + sync API + /mcp on http://localhost:8787
-```
-
-The first start prints a one-time setup code. Details: [docs/SERVER.md](docs/SERVER.md) (operation, TLS, backup), [docs/SYNC.md](docs/SYNC.md) (pairing, conflict rules), [docs/MCP.md](docs/MCP.md) (Claude connection — no tools yet). Decisions: [docs/DECISIONS.md](docs/DECISIONS.md). Web hosting: [docs/NETLIFY.md](docs/NETLIFY.md). Native apps: [docs/NATIVE.md](docs/NATIVE.md).
+Copy `.env.example` to `.env.local` and fill in a Supabase project URL, its publishable key and a
+VAPID public key. Without these values the build is guest-only (everything else works).
+Setting up Supabase and Cloudflare Pages step by step: **[DEPLOYMENT.md](DEPLOYMENT.md)**.
+Sync design and conflict rules: [docs/SYNC.md](docs/SYNC.md). What changed in the migration from
+the earlier self-hosted server / native wrappers: [docs/MIGRATION.md](docs/MIGRATION.md).
+Decisions: [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ### Quality checks
 
 ```bash
-npm run typecheck    # tsc, strict mode (app, tooling, server)
+npm run typecheck    # tsc, strict mode (app and tooling)
 npm run lint         # ESLint (typescript-eslint + react-hooks)
-npm test             # Vitest: domain, IndexedDB services, sync outbox, merge rules, server + MCP over HTTP/stdio
+npm test             # Vitest: domain, IndexedDB services, sync engine, and the Supabase SQL (see below)
+npm run test:sql     # only the database tests: migrations in PGlite (real Postgres in WASM) –
+                     # RLS isolation, sync RPCs, merge parity with the TypeScript rules,
+                     # two simulated devices end to end, push dispatcher
 npm run build && npm run e2e        # Playwright browser tests against the production build
-npm run build && npm run e2e:sync   # two browser contexts (Mac + phone) against the real sync server
 npm run build && npm run icons:check  # manifest, icon sizes, maskable safe zone, precaching
 ```
 
@@ -59,9 +62,14 @@ src/
   features/      screens: today, tasks, reminders, habits, notes, finance, insights, settings, palette, capture
   i18n/de.ts     shared German strings and enum labels
   styles/        design tokens (light/dark, accents) and component CSS
-  sync/          optional sync client: outbox middleware, engine, apply/rebase, first transfer
-shared/sync/     protocol types, synced-table field semantics, conflict rules (used by app and server)
-server/src/      optional sync + MCP server (Express, SQLite via node:sqlite, MCP SDK)
+  sync/          sync client: outbox middleware, engine, apply/rebase, first-sign-in transfer, Supabase transport
+  cloud/         Supabase client (lazy-loaded), auth provider, account actions
+shared/sync/     protocol types, synced-table field semantics, conflict rules (mirrored in SQL)
+supabase/
+  migrations/    schema, RLS policies, sync RPCs, push tables, Realtime, cron jobs
+  functions/     Edge Functions: push-dispatch (cron), push-test, delete-account
+tests/sql/       PGlite tests for the migrations
+public/_headers  Cloudflare Pages security and cache headers
 design/icon/     icon master SVG, concepts, preview page
 ```
 
@@ -95,20 +103,17 @@ UI components read data with Dexie `useLiveQuery` (which also propagates changes
 - All data lives in IndexedDB for this browser profile and origin. Clearing site data, switching browsers or opening Aline under a different address means the data isn't available there. Data isn't encrypted by Aline.
 - *Einstellungen → Sicherung & Daten* (Settings → Backup & data) shows the persistent-storage status, lets you request persistent storage, and shows usage and quota where the browser reports them.
 - **Export everything (.zip):** one ZIP with every note under `Notizen/<Ordner>/<Titel>.md` ("Notes/<folder>/<title>.md"), every task under `Aufgaben/<Titel>.md` ("Tasks/<title>.md"; opens directly as an Obsidian vault), plus `.aline/aline-backup.json` with all data. The plain JSON backup is still available.
-- **Import:** an Aline ZIP or JSON restores everything (full replacement, see below); an Obsidian vault ZIP or single `.md` files are *added* as notes (folders from paths, properties and links kept, known `aline-id`s skipped).
+- **Import:** an Aline ZIP or JSON is either *merged* (missing records added, nothing overwritten or deleted) or restores everything (full replacement, see below); an Obsidian vault ZIP or single `.md` files are *added* as notes (folders from paths, properties and links kept, known `aline-id`s skipped).
 - **JSON backup format:** a full JSON backup with format version, schema version, app version, timestamp and record counts. It includes archived records and note revisions. Aline records when it *started* the download, but it can't verify that the browser saved the file.
-- **Import:** the file is parsed, validated (structure, versions, dates, money, unique keys, references) and summarised, with an optional export of the current data offered first. The user then confirms by typing `ERSETZEN` (German for "replace"). The restore runs as a single transaction, so if anything fails the database is unchanged. Record counts are verified afterwards. Only **full replacement** is supported. Merge import is deliberately not offered.
+- **Import:** the file is parsed, validated (structure, versions, dates, money, unique keys, references) and summarised, with an optional export of the current data offered first. The preview also shows what a merge would do (new / identical / differing records). **Zusammenführen** (merge) adds only records this device does not have; identical ones are skipped, differing ones keep the local version, settings are untouched – so re-importing the same file never creates duplicates, and it is allowed while sync is on. **Ersetzen** (replace) requires typing `ERSETZEN` and is blocked while sync is on (it would delete data on every device). Both run as a single transaction, so if anything fails the database is unchanged; replacement verifies record counts afterwards.
 - **Finance CSV:** columns `date` (ISO), `type`, `title`, `category`, `amount` (positive decimal, no grouping), `currency` (ISO 4217), `payment_method`, `notes`, `recurring` (`yes`/`no`), `id`. Two formats are available: German (`;` and decimal comma) and international (`,` and decimal point). Text starting with `= + - @` or a tab is prefixed with `'` to block spreadsheet formula injection. A UTF-8 BOM is added for Excel.
 - **Notes Markdown export** is lossy. JSON backups are the complete format.
 
-## Reminders — platform limitations
+## Reminders and notifications
 
-A local-only PWA **can't schedule OS notifications while it is closed**, and a service worker isn't a background process. Aline therefore:
-
-- shows due and missed reminders in an in-app inbox (sidebar badge, Today widget, `/reminders`) and reconciles them whenever the app opens or regains focus;
-- shows best-effort system notifications only while a tab is open, after the user enables them (the permission request always follows a user action). Notifications are claimed in a transaction so several tabs don't notify twice;
-- offers an `.ics` export so reminders can go into a real calendar;
-- states clearly that it shouldn't be the only reminder mechanism for medication or other time-critical obligations.
+- **With an account (Web Push):** reminders sync to Supabase; a cron job runs the `push-dispatch` Edge Function every minute, which sends a push to every device where the user enabled notifications – also when Aline is closed. Delivery is idempotent (each occurrence at most once), respects quiet hours in the user's time zone, and removes expired subscriptions. On iPhone/iPad this needs iOS 16.4+ and the app added to the home screen; the app explains this instead of asking for permission in a Safari tab. The permission prompt only ever follows a tap.
+- **Guest mode:** a browser cannot schedule notifications for a closed web app without a server. Aline shows system notifications only while it is open, and says so.
+- Always: due and missed reminders appear in the in-app inbox (sidebar badge, Today widget, `/reminders`); an `.ics` export puts reminders into a real calendar; Aline states that it shouldn't be the only reminder mechanism for medication or other time-critical obligations.
 
 ## Supported features (summary)
 
@@ -121,11 +126,8 @@ A local-only PWA **can't schedule OS notifications while it is closed**, and a s
 
 ## Known limitations
 
-- Synchronisation needs your own server with HTTPS (see docs/SERVER.md). Two independently filled datasets are not merged automatically; the first sync asks for an explicit choice. Concurrent habit increments are not added up (absolute values; reported as a conflict).
-- The sync server stores content in plain text (TLS in transit, no end-to-end encryption).
-- MCP has no tools yet: Claude can connect, but cannot read or change any data. No Claude client was tested in this environment.
-- System notifications work only while Aline is open (see above).
-- Import supports full replacement only, not merging.
+- Sync stores your records as JSON in your Supabase project (TLS in transit, encryption at rest by Supabase, row-level security per user; no end-to-end encryption). Note image attachments stay on the device where they were added. Concurrent habit increments are not added up (absolute values; reported as a conflict).
+- Guests get system notifications only while Aline is open (see above). Push timing has about one minute resolution.
 - Notes are edited as Markdown source (with a rendered read view), not in a WYSIWYG editor.
 - No drag-and-drop. Reordering is done with explicit up/down actions, which are keyboard and screen-reader accessible.
 - Lists aren't virtualised. Search indexes the 5,000 most recent transactions. Very large datasets (tens of thousands of records) haven't been profiled.
@@ -140,9 +142,7 @@ Master: `design/icon/aline-icon.svg` — the user's design (an abstract „A“ 
 
 ## Manual verification still required
 
-- Sync on a real iPhone/Android over HTTPS (tested here only with two Chromium contexts against a local server), and with a real reverse proxy / Tailscale certificate.
-- Connecting a real Claude client (Claude Code, Claude Desktop, claude.ai connector) to `/mcp`; tested only with the official MCP SDK client and the built-in self-test.
-- Building and running the Docker image (`Dockerfile`, `compose.yaml`).
+- A real Supabase project and Cloudflare Pages deployment (DEPLOYMENT.md, section 10): sign-up e-mails, Realtime, cron-driven Web Push to real devices. Tested here: the SQL in PGlite (incl. RLS and two simulated devices) and the UI in a local production build without a backend.
 - The new icon on real home screens / docks and in the PWA install dialog.
 
 - Installation and offline cold start on a real Android device (Chrome) and on iOS/iPadOS (Safari → Share → Add to Home Screen; in the German UI „Zum Home-Bildschirm“).

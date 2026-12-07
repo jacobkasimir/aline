@@ -1,12 +1,12 @@
 import { haptic } from '../../app/haptics';
 import { Fragment, Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Link, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, HardDrive, Upload, Smartphone, ShieldAlert } from 'lucide-react';
 import { db } from '../../db/db';
 import type { Accent, NavSection, ThemePref } from '../../db/types';
 import { updateSettings } from '../../db/services/settings';
-import { backupFileName, createBackup, markBackupDone, resetAllData, restoreBackup, SYNC_ACTIVE_MESSAGE, type ValidationReport } from '../../db/services/backup';
+import { backupFileName, createBackup, markBackupDone, mergeBackup, planMergeImport, resetAllData, restoreBackup, SYNC_ACTIVE_MESSAGE, type MergeImportPlan, type ValidationReport } from '../../db/services/backup';
 import { loadDemoData, removeDemoData } from '../../db/services/starter';
 import { updateProject } from '../../db/services/tasks';
 import { updateGroup, updateHabit } from '../../db/services/habits';
@@ -18,7 +18,7 @@ import { Callout, PageHeader } from '../../ui/Basics';
 import { Dialog, useConfirm } from '../../ui/Dialog';
 import { useToast } from '../../ui/Toast';
 import { NAV, NAV_ORDER } from '../../app/nav';
-import { isIos, isStandalone, notificationSupport, requestNotificationPermission } from '../../app/notifications';
+import { isIos, isStandalone } from '../../app/notifications';
 import { canPromptInstall, onInstallAvailabilityChange, promptInstall } from '../../app/install';
 import { exportVault, vaultFileName, planImport, applyMarkdownImport, type ImportPlan } from '../../db/services/vault';
 import { downloadFile, formatBytes, requestPersistence, storageStatus, type StorageStatus } from './storage';
@@ -27,8 +27,8 @@ import { t } from '../../i18n/de';
 
 const TABS = [
   { path: '/settings', label: 'Allgemein' },
-  { path: '/settings/sync', label: 'Synchronisierung & Geräte' },
-  { path: '/settings/mcp', label: 'Integrationen' },
+  { path: '/settings/account', label: 'Konto & Synchronisierung' },
+  { path: '/settings/notifications', label: 'Benachrichtigungen' },
   { path: '/settings/backup', label: 'Sicherung & Daten' },
   { path: '/settings/archive', label: 'Archiv' },
 ];
@@ -41,8 +41,8 @@ const TABLE_LABEL: Record<string, string> = {
   transactions: 'Buchungen', recurring: 'Wiederkehrende Zahlungen', planned: 'Geplante Zahlungen', budgets: 'Budgets', links: 'Verknüpfungen',
 };
 
-const SyncSettings = lazy(() => import('./SyncSettings'));
-const McpSettings = lazy(() => import('./McpSettings'));
+const AccountSettings = lazy(() => import('./AccountSettings'));
+const NotificationSettings = lazy(() => import('./NotificationSettings'));
 
 export default function SettingsPage() {
   const { pathname } = useLocation();
@@ -54,8 +54,9 @@ export default function SettingsPage() {
         <div className="settings-body">
           <Routes>
             <Route index element={<General />} />
-            <Route path="sync" element={<Suspense fallback={null}><SyncSettings /></Suspense>} />
-            <Route path="mcp" element={<Suspense fallback={null}><McpSettings /></Suspense>} />
+            <Route path="account" element={<Suspense fallback={null}><AccountSettings /></Suspense>} />
+            <Route path="sync" element={<Navigate to="/settings/account" replace />} />
+            <Route path="notifications" element={<Suspense fallback={null}><NotificationSettings /></Suspense>} />
             <Route path="backup" element={<BackupCenter />} />
             <Route path="archive" element={<ArchiveView />} />
           </Routes>
@@ -74,7 +75,6 @@ function General() {
   const today = useToday();
   const toast = useToast();
   const confirm = useConfirm();
-  const [notif, setNotif] = useState(notificationSupport());
   const [installable, setInstallable] = useState(canPromptInstall());
   useEffect(() => onInstallAvailabilityChange(() => setInstallable(canPromptInstall())), []);
   const [name, setName] = useState(s.displayName);
@@ -119,17 +119,8 @@ function General() {
         <div className="chips">{[...NAV_ORDER, 'settings' as const].map((k) => <button key={k} type="button" className="chip" aria-pressed={s.mobileNav.includes(k)} onClick={() => toggleNav(k)}>{NAV[k].label}</button>)}</div>
       </Section>
       <Section title="Benachrichtigungen" id="s-notif">
-        <Callout kind="warn">Aline kann Benachrichtigungen nur anzeigen, solange die App geöffnet ist. Verpasste Erinnerungen erscheinen beim nächsten Öffnen in der App. Für Medikamente oder zeitkritische Termine bitte nicht allein auf Aline verlassen.</Callout>
-        {notif === 'unsupported' ? <p className="small muted">Dieser Browser unterstützt keine Benachrichtigungen.</p> : notif === 'denied' ? <p className="small muted">Benachrichtigungen sind in den Browser-Einstellungen für diese Seite blockiert.</p> : (
-          <label className="check"><input type="checkbox" checked={s.notificationsEnabled && notif === 'granted'} onChange={async (e) => {
-            if (!e.target.checked) return updateSettings({ notificationsEnabled: false });
-            const r = await requestNotificationPermission();
-            setNotif(r);
-            if (r === 'granted') await updateSettings({ notificationsEnabled: true });
-            else toast('Die Berechtigung wurde nicht erteilt.', { kind: 'error' });
-          }} /> Systembenachrichtigungen für fällige Erinnerungen</label>
-        )}
-        {isIos() && !isStandalone() && <p className="xs muted">Unter iOS sind Benachrichtigungen nur für zum Home-Bildschirm hinzugefügte Web-Apps möglich.</p>}
+        <p className="small">Erinnerungen als Systembenachrichtigung — während Aline geöffnet ist, und mit Konto auch als Push bei geschlossener App.</p>
+        <Link className="btn" style={{ alignSelf: 'flex-start' }} to="/settings/notifications">Benachrichtigungen einrichten</Link>
       </Section>
       <Section title="Installation" id="s-inst">
         {isStandalone() ? <p className="small">Aline läuft als installierte App.</p> : installable ? (
@@ -164,7 +155,15 @@ function BackupCenter() {
   const [status, setStatus] = useState<StorageStatus | null>(null);
   const [report, setReport] = useState<(ValidationReport & { fileName: string }) | null>(null);
   const [mdPlan, setMdPlan] = useState<Extract<ImportPlan, { kind: 'markdown' }> | null>(null);
+  const [mergePlan, setMergePlan] = useState<MergeImportPlan | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setMergePlan(null);
+    if (!report?.ok) return;
+    let cancelled = false;
+    planMergeImport(report).then((p) => { if (!cancelled) setMergePlan(p); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [report]);
   const counts = useLiveQuery(async () => ({ tasks: await db.tasks.count(), habits: await db.habits.count(), notes: await db.notes.count(), transactions: await db.transactions.count() }), []);
   const refresh = () => void storageStatus().then(setStatus);
   useEffect(refresh, []);
@@ -212,6 +211,20 @@ function BackupCenter() {
     }
   };
 
+  const merge = async () => {
+    if (!report?.ok) return;
+    setBusy(true);
+    try {
+      const r = await mergeBackup(report);
+      setReport(null);
+      toast(r.add ? `${r.add} Einträge hinzugefügt${r.kept ? `, ${r.kept} abweichende behielten deine aktuelle Fassung` : ''}.` : 'Nichts hinzuzufügen – alles ist bereits vorhanden.');
+    } catch (e) {
+      toast(`Import fehlgeschlagen — es wurde nichts verändert. (${(e as Error).message})`, { kind: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const apply = async () => {
     if (!report?.ok) return;
     const ok = await confirm({ title: 'Alle aktuellen Daten ersetzen?', body: 'Alle Daten in diesem Browser werden durch den Inhalt der Sicherung ersetzt. Das kann nicht rückgängig gemacht werden, außer du hast vorher eine Sicherung exportiert.', confirmLabel: 'Ersetzen', danger: true, requireText: 'ERSETZEN' });
@@ -245,10 +258,10 @@ function BackupCenter() {
       </Section>
       <Section title="Importieren" id="b-imp">
         <ul className="small stack-sm" style={{ margin: 0, paddingLeft: 18 }}>
-          <li><strong>Aline-Export (.zip) oder Sicherung (.json):</strong> stellt alles wieder her und <strong>ersetzt</strong> die Daten in diesem Browser vollständig. Die Datei wird zuerst geprüft; vor der Bestätigung ändert sich nichts.</li>
+          <li><strong>Aline-Export (.zip) oder Sicherung (.json):</strong> die Datei wird zuerst geprüft und du siehst eine Vorschau; vor der Bestätigung ändert sich nichts. Du wählst dann: <strong>Zusammenführen</strong> (fehlende Einträge hinzufügen, nichts überschreiben oder löschen) oder <strong>Ersetzen</strong> (die Daten in diesem Browser vollständig durch die Sicherung ersetzen).</li>
           <li><strong>Obsidian-Vault (.zip) oder einzelne .md-Dateien:</strong> Notizen (und Aline-Aufgabendateien) werden <strong>hinzugefügt</strong>; Ordner entstehen aus den Pfaden, Eigenschaften und [[Links]] bleiben erhalten. Bereits vorhandene Einträge werden übersprungen, nichts wird überschrieben.</li>
         </ul>
-        {syncOn && <Callout kind="warn">{SYNC_ACTIVE_MESSAGE} (Das Hinzufügen von .md-Dateien ist weiterhin möglich.)</Callout>}
+        {syncOn && <Callout kind="info">Die Synchronisierung ist aktiv: Zusammenführen und das Hinzufügen von .md-Dateien sind möglich und werden auf deine anderen Geräte übertragen. Vollständiges Ersetzen ist gesperrt.</Callout>}
         <input ref={fileRef} type="file" multiple accept=".zip,.json,.md,application/zip,application/json,text/markdown" className="sr-only" id="b-file" onChange={(e) => onFiles(e.target.files)} />
         <label htmlFor="b-file" className="btn" style={{ alignSelf: 'flex-start' }}><Upload size={16} /> Dateien auswählen …</label>
         <p className="xs muted">Hinweis: Manueller Export/Import ist eine Datenübertragung, keine automatische Synchronisierung.</p>
@@ -297,7 +310,7 @@ function BackupCenter() {
       )}
       {report && (
         <Dialog open onClose={() => setReport(null)} title="Sicherung prüfen" size="wide"
-          footer={<><button className="btn" onClick={() => setReport(null)}>{t.common.cancel}</button>{report.ok && <><button className="btn" disabled={busy} onClick={exportNow}><Download size={15} /> Aktuelle Daten vorher sichern</button><button className="btn btn-danger-solid" disabled={busy} onClick={apply}>Daten ersetzen …</button></>}</>}>
+          footer={<><button className="btn" onClick={() => setReport(null)}>{t.common.cancel}</button>{report.ok && <><button className="btn" disabled={busy} onClick={exportNow}><Download size={15} /> Aktuelle Daten vorher sichern</button><button className="btn btn-danger" disabled={busy || syncOn} title={syncOn ? SYNC_ACTIVE_MESSAGE : undefined} onClick={apply}>Ersetzen …</button><button className="btn btn-primary" disabled={busy || !mergePlan || mergePlan.add === 0} onClick={merge}>{mergePlan ? `Zusammenführen (${mergePlan.add} hinzufügen)` : 'Zusammenführen'}</button></>}</>}>
           <p className="small muted">Datei: {report.fileName}</p>
           {report.ok ? <Callout kind="success">Die Sicherung ist gültig.</Callout> : <Callout kind="error">Die Sicherung kann nicht importiert werden. Deine Daten bleiben unverändert.</Callout>}
           {report.meta && <dl className="kv"><dt>Erstellt</dt><dd>{report.meta.exportedAt ? new Intl.DateTimeFormat(s.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(report.meta.exportedAt)) : '–'}</dd><dt>App-Version</dt><dd>{report.meta.appVersion}</dd><dt>Schema</dt><dd>{report.meta.schemaVersion}</dd></dl>}
@@ -305,7 +318,19 @@ function BackupCenter() {
             <>
               <p className="label">Inhalt ({total(report.counts)} Datensätze)</p>
               <dl className="kv small">{Object.entries(report.counts).filter(([, n]) => n > 0).map(([k, n]) => <Fragment key={k}><dt>{TABLE_LABEL[k] ?? k}</dt><dd className="num">{n}</dd></Fragment>)}</dl>
-              <Callout kind="warn">Modus: vollständiges Ersetzen. Alle aktuellen Daten in diesem Browser werden gelöscht und durch die Sicherung ersetzt. Schlägt etwas fehl, bleibt der bisherige Stand vollständig erhalten.</Callout>
+              <p className="label">Vorschau „Zusammenführen“ (empfohlen)</p>
+              {!mergePlan ? <p className="small muted">Vergleiche mit deinen aktuellen Daten …</p> : (
+                <>
+                  <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                    <li><strong>{mergePlan.add}</strong> neue Einträge werden hinzugefügt.</li>
+                    <li><strong>{mergePlan.identical}</strong> sind bereits identisch vorhanden und werden übersprungen (keine Duplikate).</li>
+                    {mergePlan.kept > 0 && <li><strong>{mergePlan.kept}</strong> gibt es hier bereits in einer anderen Fassung – deine aktuelle Fassung bleibt unverändert.</li>}
+                  </ul>
+                  {mergePlan.add > 0 && <dl className="kv small">{Object.entries(mergePlan.tables).filter(([, c]) => c.add > 0).map(([k, c]) => <Fragment key={k}><dt>{TABLE_LABEL[k] ?? k}</dt><dd className="num">+{c.add}</dd></Fragment>)}</dl>}
+                  <p className="xs muted">Beim Zusammenführen wird nichts gelöscht oder überschrieben; Einstellungen bleiben wie sie sind.</p>
+                </>
+              )}
+              <Callout kind="warn">„Ersetzen“ löscht alle aktuellen Daten in diesem Browser und ersetzt sie durch die Sicherung (nur ohne aktive Synchronisierung). Schlägt etwas fehl, bleibt der bisherige Stand vollständig erhalten.</Callout>
             </>
           )}
           {report.errors.length > 0 && <div><p className="label">Fehler</p><ul className="small" style={{ color: 'var(--error)' }}>{report.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div>}

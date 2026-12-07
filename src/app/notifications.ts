@@ -1,32 +1,20 @@
-import { isNative } from '../platform/platform';
-import { nativePermission, requestNativePermission } from '../platform/nativeReminders';
-
 /**
- * System notifications.
+ * System notifications (browser / installed PWA).
  *
- * - Native app (iOS/Android): reminders are scheduled with the OS via
- *   @capacitor/local-notifications (src/platform/nativeReminders.ts) and fire even
- *   when the app is closed. The functions below report and request that permission.
- * - Web/PWA: best effort. A local-only PWA cannot schedule OS notifications while the
- *   app is closed; these only fire while the app (or a tab of it) is open.
+ * - While Aline is open: best-effort local notifications for due reminders (src/app/background.ts).
+ * - With an account: real Web Push from the server, also while Aline is closed, where the platform
+ *   supports it (src/app/push.ts). On iOS/iPadOS this requires the home-screen web app (iOS 16.4+).
  * The in-app reminder inbox is the reliable surface everywhere.
  */
 export type NotificationSupport = 'unsupported' | 'denied' | 'default' | 'granted';
 
-/** True when reminders are delivered by the OS even while Aline is closed. */
-export function scheduledNotificationsAvailable(): boolean {
-  return isNative();
-}
-
 export function notificationSupport(): NotificationSupport {
-  if (isNative()) return nativePermission();
   if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
   return Notification.permission as NotificationSupport;
 }
 
-/** Must be called from a user gesture. */
+/** Must be called from a user gesture (Safari rejects it otherwise). */
 export async function requestNotificationPermission(): Promise<NotificationSupport> {
-  if (isNative()) return requestNativePermission();
   if (notificationSupport() === 'unsupported') return 'unsupported';
   try {
     const r = await Notification.requestPermission();
@@ -36,9 +24,10 @@ export async function requestNotificationPermission(): Promise<NotificationSuppo
   }
 }
 
+/** Notification tag shared by local and push notifications, so one reminder never shows twice. */
+export const reminderTag = (reminderId: string) => `reminder:${reminderId}`;
+
 export async function showNotification(title: string, body: string, url: string, tag: string): Promise<boolean> {
-  // Native: the OS already delivers the scheduled notification; never show a second one.
-  if (isNative()) return false;
   if (notificationSupport() !== 'granted') return false;
   try {
     const reg = await navigator.serviceWorker?.getRegistration?.();
@@ -63,6 +52,25 @@ export function isIos(): boolean {
 }
 
 export function isStandalone(): boolean {
-  if (isNative()) return true;
   return window.matchMedia?.('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+}
+
+const PUSH_FLAG = 'aline.pushActive';
+
+/** True when this device has an active Web Push subscription (reminders arrive even while Aline is closed). */
+export function scheduledNotificationsAvailable(): boolean {
+  try {
+    return localStorage.getItem(PUSH_FLAG) === '1' && notificationSupport() === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+export function setPushActiveFlag(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(PUSH_FLAG, '1');
+    else localStorage.removeItem(PUSH_FLAG);
+  } catch {
+    /* private mode */
+  }
 }

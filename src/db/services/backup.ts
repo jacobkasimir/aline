@@ -231,7 +231,7 @@ export function validateBackup(text: string): ValidationReport {
  * transaction aborts and the existing data stays unchanged.
  */
 export const SYNC_ACTIVE_MESSAGE =
-  'Die Synchronisierung ist aktiv. Ein Import oder Zurücksetzen würde auf allen gekoppelten Geräten tausende Änderungen und Löschungen auslösen. Trenne zuerst unter „Synchronisierung & Geräte“ die Verbindung (deine Daten bleiben erhalten).';
+  'Die Synchronisierung ist aktiv. Ersetzen oder Zurücksetzen würde auf allen Geräten deines Kontos Daten löschen. Melde dieses Gerät zuerst unter „Konto & Synchronisierung“ ab (deine Daten bleiben auf dem Gerät), oder nutze beim Import „Zusammenführen“.';
 
 /** Restore and reset replace everything; with sync active that would propagate as mass deletions. */
 async function assertSyncInactive() {
@@ -270,4 +270,111 @@ export async function resetAllData(): Promise<void> {
   await db.transaction('rw', TABLE_NAMES.map((t) => db.table(t)), async () => {
     for (const t of TABLE_NAMES) await db.table(t).clear();
   });
+}
+
+// ---------------------------------------------------------------------------
+// Non-destructive import ("Zusammenführen")
+// ---------------------------------------------------------------------------
+
+export interface MergeTableCount {
+  /** New records that will be added. */
+  add: number;
+  /** Already present with exactly the same content. */
+  identical: number;
+  /** Same ID or same unique key, but different content: the local version is kept. */
+  kept: number;
+}
+
+export interface MergeImportPlan {
+  tables: Partial<Record<TableName, MergeTableCount>>;
+  add: number;
+  identical: number;
+  kept: number;
+}
+
+/** Settings are a single local record: a merge never overwrites them. */
+const MERGE_TABLES = BACKUP_TABLES.filter((t) => t !== 'settings');
+
+function stable(v: unknown): unknown {
+  if (v instanceof Uint8Array) return `bytes:${v.byteLength}`;
+  if (Array.isArray(v)) return v.map(stable);
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(v).sort()) if ((v as Record<string, unknown>)[k] !== undefined) out[k] = stable((v as Record<string, unknown>)[k]);
+    return out;
+  }
+  return v;
+}
+const sameContent = (a: unknown, b: unknown) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
+
+/** Natural keys that must stay unique besides the primary key (a second record would be a duplicate). */
+function naturalKey(t: TableName, r: Record<string, unknown>): string | null {
+  if ((t === 'tasks' || t === 'transactions' || t === 'planned') && typeof r.occurrenceKey === 'string') return `occ:${r.occurrenceKey}`;
+  if (t === 'habitLogs') return `log:${String(r.habitId)}|${String(r.date)}`;
+  return null;
+}
+
+async function computeMerge(report: ValidationReport): Promise<{ plan: MergeImportPlan; rows: Partial<Record<TableName, Record<string, unknown>[]>> }> {
+  const plan: MergeImportPlan = { tables: {}, add: 0, identical: 0, kept: 0 };
+  const rows: Partial<Record<TableName, Record<string, unknown>[]>> = {};
+  for (const t of MERGE_TABLES) {
+    const incoming = report.data![t] ?? [];
+    if (!incoming.length) continue;
+    const table = db.table(t);
+    const pk = table.schema.primKey.keyPath as string;
+    const local = (await table.toArray()) as Record<string, unknown>[];
+    const byId = new Map(local.map((r) => [String(r[pk]), r]));
+    const natural = new Set(local.map((r) => naturalKey(t, r)).filter((k): k is string => !!k));
+    const count: MergeTableCount = { add: 0, identical: 0, kept: 0 };
+    const add: Record<string, unknown>[] = [];
+    for (const r of incoming) {
+      const existing = byId.get(String(r[pk]));
+      if (existing) {
+        if (sameContent(existing, r)) count.identical++;
+        else count.kept++;
+        continue;
+      }
+      const nk = naturalKey(t, r);
+      if (nk && natural.has(nk)) {
+        count.kept++;
+        continue;
+      }
+      if (nk) natural.add(nk);
+      add.push(r);
+      count.add++;
+    }
+    plan.tables[t] = count;
+    plan.add += count.add;
+    plan.identical += count.identical;
+    plan.kept += count.kept;
+    rows[t] = add;
+  }
+  return { plan, rows };
+}
+
+/** What a merge import would do, without changing anything. */
+export async function planMergeImport(report: ValidationReport): Promise<MergeImportPlan> {
+  if (!report.ok || !report.data) throw new Error('Sicherung ist nicht gültig');
+  return (await computeMerge(report)).plan;
+}
+
+/**
+ * Adds every record of the backup that this device does not have yet. Existing records are
+ * never changed or deleted (if the backup holds a different version, the local one is kept),
+ * so it is safe while synchronisation is active: the additions sync like any new entry.
+ * Runs in one transaction: on failure nothing is added.
+ */
+export async function mergeBackup(report: ValidationReport): Promise<MergeImportPlan> {
+  if (!report.ok || !report.data) throw new Error('Sicherung ist nicht gültig');
+  const tables = MERGE_TABLES.map((t) => db.table(t));
+  const plan = await db.transaction('rw', tables, async () => {
+    const { plan, rows } = await computeMerge(report);
+    for (const t of MERGE_TABLES) {
+      const add = rows[t];
+      if (add?.length) await db.table(t).bulkAdd(add);
+    }
+    return plan;
+  });
+  if (plan.add) await rebuildWikiLinks();
+  return plan;
 }

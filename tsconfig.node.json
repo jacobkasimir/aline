@@ -7,8 +7,9 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "types": ["node", "vite/client"],
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo"
   },
-  "include": ["vite.config.ts", "playwright.config.ts", "playwright.sync.config.ts", "tests/e2e", "tests/e2e-sync"]
+  "include": ["vite.config.ts", "playwright.config.ts", "tests/e2e", "tests/sql"]
 }

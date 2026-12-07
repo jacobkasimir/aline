@@ -1,3 +1,5 @@
+> **Superseded in part (2026-12-07):** the self-hosted sync/MCP server, same-origin cookie sessions, Netlify hosting and the Capacitor native apps described below were replaced by one PWA on Cloudflare Pages with Supabase (Auth, Postgres + RLS, Realtime, Edge Functions, Cron). The client-side sync design (outbox middleware, field-level merge, tombstones, idempotent operations) is unchanged. See [MIGRATION.md](MIGRATION.md) and [SYNC.md](SYNC.md).
+
 # Extension: icon, synchronization, MCP – inventory and decisions
 
 As of: 2026-12-01. This document describes the starting point and the decisions made before any code was changed.
