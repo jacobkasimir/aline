@@ -56,7 +56,7 @@ describe('live preview: hidden markup', () => {
   it('wiki links show the title or alias without brackets', () => {
     expect(visible('Siehe [[Steuer abgeben]] und [[Projekt Alpha|Alpha]].')).toBe('Siehe Steuer abgeben und Alpha.');
     const marks = preview('[[Ordner/Projekt#Ziele|Alpha]]').items.filter((i) => i.type === 'mark');
-    expect(marks).toEqual([{ type: 'mark', from: 23, to: 28, cls: 'cm-md-wikilink', wiki: 'Ordner/Projekt' }]);
+    expect(marks).toEqual([{ type: 'mark', from: 23, to: 28, cls: 'cm-md-wikilink', wiki: 'Ordner/Projekt#Ziele' }]);
     // On the caret line the source stays, still marked as a link.
     expect(visible('[[Steuer§]]')).toBe('[[Steuer]]');
   });

@@ -18,7 +18,7 @@ export interface WikiLink {
   end: number;
 }
 
-const WIKILINK = /\[\[([^\]\n|#]+)(?:#([^\]\n|]*))?(?:\|([^\]\n]*))?\]\]/g;
+const WIKILINK = /\[\[([^\]\n|#]*)(?:#([^\]\n|]*))?(?:\|([^\]\n]*))?\]\]/g;
 
 /** Ranges of fenced code blocks and inline code spans, which never contain links. */
 function codeRanges(md: string): [number, number][] {

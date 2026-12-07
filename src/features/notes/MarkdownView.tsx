@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
-import { attachmentRefs, wikiResolver } from '../../domain/markdown';
+import { attachmentRefs, isImageFileName, wikiResolver } from '../../domain/markdown';
+import { findHeading } from '../../domain/noteStructure';
 import { Dialog } from '../../ui/Dialog';
 import { useAttachmentUrls } from './attachmentHooks';
 import { openOrCreateByTitle } from '../../db/services/notes';
-import { renderMarkdown } from './markdownRender';
+import { renderMarkdown, type EmbedNote } from './markdownRender';
 
 export interface LinkCandidate {
   type: 'note' | 'task';
@@ -21,23 +22,38 @@ export function useLinkTargets() {
     const [notes, tasks] = await Promise.all([db.notes.toArray(), db.tasks.toArray()]);
     return {
       notes: notes.map((n) => ({ type: 'note' as const, id: n.id, title: n.title || 'Ohne Titel' })),
+      bodies: new Map(notes.map((n) => [n.id, n.body])),
       tasks: tasks.map((t) => ({ type: 'task' as const, id: t.id, title: t.title, done: t.status === 'done' })),
     };
   }, []);
   return useMemo(() => {
     const notes = data?.notes ?? [];
     const tasks = data?.tasks ?? [];
-    return { notes, tasks, ready: !!data, resolve: wikiResolver(notes, tasks) };
+    const bodies = data?.bodies ?? new Map<string, string>();
+    const resolve = wikiResolver(notes, tasks);
+    /** `![[Note]]`: the note with that title (tasks are not embedded). */
+    const embedNote: EmbedNote = (title) => {
+      const hit = resolve({ target: title, title });
+      if (hit?.type !== 'note') return null;
+      const n = notes.find((x) => x.id === hit.id);
+      return n ? { id: n.id, title: n.title, body: bodies.get(n.id) ?? '' } : null;
+    };
+    return { notes, tasks, ready: !!data, resolve, embedNote };
   }, [data]);
 }
 
 /** Read view of a Markdown note. Links navigate in-app; unresolved links create the note; checkboxes toggle. */
-export function MarkdownView({ body, onToggleTask, folderId }: { body: string; onToggleTask: (index: number) => void; folderId: string | null }) {
+export function MarkdownView({ body, onToggleTask, folderId, selfId }: { body: string; onToggleTask: (index: number) => void; folderId: string | null; selfId?: string }) {
   const navigate = useNavigate();
-  const { resolve } = useLinkTargets();
-  const names = useMemo(() => attachmentRefs(body).map((r) => r.name), [body]);
+  const { resolve, embedNote } = useLinkTargets();
+  // Pictures of this note and of the notes it embeds.
+  const names = useMemo(() => {
+    const embedded = [...body.matchAll(/!\[\[([^\]\n|#]+)/g)].map((m) => m[1]!).filter((t) => !isImageFileName(t));
+    const bodies = [body, ...embedded.map((t) => embedNote(t)?.body ?? '')];
+    return [...new Set(bodies.flatMap((b) => attachmentRefs(b).map((r) => r.name)))];
+  }, [body, embedNote]);
   const urls = useAttachmentUrls(names);
-  const html = useMemo(() => renderMarkdown(body, resolve, (n) => urls.get(n) ?? null), [body, resolve, urls]);
+  const html = useMemo(() => renderMarkdown(body, resolve, (n) => urls.get(n) ?? null, embedNote, selfId), [body, resolve, urls, embedNote, selfId]);
   const [zoom, setZoom] = useState<{ src: string; name: string } | null>(null);
 
   const onClick = async (e: React.MouseEvent<HTMLDivElement>) => {
@@ -55,6 +71,13 @@ export function MarkdownView({ body, onToggleTask, folderId }: { body: string; o
     }
     const a = el.closest('a') as HTMLAnchorElement | null;
     if (!a) return;
+    if (a.dataset.heading !== undefined) {
+      // `[[#Heading]]`: scroll within this note.
+      e.preventDefault();
+      const h = findHeading(body, a.dataset.heading);
+      if (h) document.getElementById(h.slug)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
     if (a.dataset.create) {
       e.preventDefault();
       const n = await openOrCreateByTitle(a.dataset.create, folderId);

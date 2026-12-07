@@ -75,3 +75,41 @@ describe('image embeds in the read view', () => {
     expect(html).toContain('data-create="Notiz"');
   });
 });
+
+describe('headings, embeds and foldable callouts', () => {
+  const html = (md: string, embed?: Parameters<typeof renderMarkdown>[3]) => {
+    const div = document.createElement('div');
+    div.innerHTML = renderMarkdown(md, (l) => (l.target === 'Plan' ? { type: 'note', id: 'p1' } : null), () => null, embed, 'self');
+    return div;
+  };
+  it('gives headings unique anchors and links [[#Heading]] inside the note', () => {
+    const d = html('## Ziele\n## Ziele\n[[#Ziele]] [[Plan#Teil 2|Plan]]');
+    expect([...d.querySelectorAll('h2')].map((h) => h.id)).toEqual(['h-ziele', 'h-ziele-2']);
+    expect(d.querySelector('a[data-heading]')!.getAttribute('data-heading')).toBe('Ziele');
+    expect(d.querySelector('a[href^="/notes/p1"]')!.getAttribute('href')).toBe('/notes/p1#Teil%202');
+  });
+  it('embeds another note, a section of it, and stops at cycles', () => {
+    const bodies: Record<string, string> = { Plan: '# Plan\nIntro\n## Teil 2\nDetail\n![[Plan]]' };
+    const embed = (t: string) => (bodies[t] ? { id: 'p1', title: t, body: bodies[t]! } : null);
+    const whole = html('![[Plan]]', embed);
+    expect(whole.querySelectorAll('.note-embed')).toHaveLength(1);
+    expect(whole.querySelector('.note-embed-body')!.textContent).toContain('Intro');
+    const part = html('![[Plan#Teil 2]]', embed);
+    expect(part.querySelector('.note-embed-body')!.textContent).toContain('Detail');
+    expect(part.querySelector('.note-embed-body')!.textContent).not.toContain('Intro');
+  });
+  it('renders foldable callouts as details', () => {
+    const d = html('> [!tip]- Mehr\n> versteckt\n\n> [!note]+ Offen\n> sichtbar');
+    const [closed, open] = [...d.querySelectorAll('details.callout')];
+    expect(closed!.hasAttribute('open')).toBe(false);
+    expect(closed!.querySelector('summary')!.textContent).toBe('Mehr');
+    expect(open!.hasAttribute('open')).toBe(true);
+  });
+  it('numbers the note\'s own checkboxes, not those of embeds', () => {
+    const embed = (t: string) => (t === 'Plan' ? { id: 'p1', title: t, body: '- [ ] fremd' } : null);
+    const d = html('- [ ] eins\n\n![[Plan]]\n\n- [x] zwei', embed);
+    const boxes = [...d.querySelectorAll('input[type=checkbox]')];
+    expect(boxes.map((b) => b.getAttribute('data-task'))).toEqual(['0', null, '1']);
+    expect(boxes[1]!.hasAttribute('disabled')).toBe(true);
+  });
+});

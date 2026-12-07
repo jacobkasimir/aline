@@ -194,6 +194,28 @@ export async function createNoteFromTemplate(templateId: string, folderId: strin
   return createNote({ ...fromTemplate(t, ''), folderId, templateId });
 }
 
+export const DAILY_FOLDER = 'Tagesnotizen';
+export const DAILY_TEMPLATE = 'Tagesnotiz';
+
+/**
+ * Daily note (Obsidian): one note per day, titled `YYYY-MM-DD`, in the folder „Tagesnotizen“.
+ * A template named „Tagesnotiz“ is used for new ones, if there is one.
+ */
+export async function openDailyNote(date: Date = new Date()): Promise<Note> {
+  const title = todayKey(date);
+  const found = await db.notes.filter((n) => n.title.trim() === title).first();
+  if (found) return found;
+  const key = (s: string) => s.trim().toLocaleLowerCase('de');
+  let folder = await db.noteFolders.filter((f) => f.parentId === null && !f.archived && key(f.name) === key(DAILY_FOLDER)).first();
+  folder ??= await createFolder(DAILY_FOLDER, null);
+  const template = await db.noteTemplates.filter((t) => key(t.name) === key(DAILY_TEMPLATE)).first();
+  const n = template
+    ? await createNote({ ...fromTemplate(template, title), folderId: folder.id, templateId: template.id })
+    : await createNote({ title, folderId: folder.id });
+  await rebuildWikiLinks(); // `[[2026-12-07]]` links written earlier now resolve
+  return n;
+}
+
 /** Opens the note with this title, or creates it (clicking an unresolved `[[link]]`, as in Obsidian). */
 export async function openOrCreateByTitle(title: string, folderId: string | null = null): Promise<Note> {
   const key = title.trim().toLocaleLowerCase('de');

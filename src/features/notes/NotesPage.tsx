@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Archive, ChevronDown, ChevronRight, FileStack, Folder, FolderPlus, LayoutGrid, List, NotebookText, Pin, Plus, Star } from 'lucide-react';
+import { Archive, CalendarDays, ChevronDown, ChevronRight, FileStack, Folder, FolderPlus, LayoutGrid, List, NotebookText, Pin, Plus, Star } from 'lucide-react';
 import { db } from '../../db/db';
 import { NONE } from '../../ui/empty';
 import type { NoteFolder } from '../../db/types';
 import { pruneOrphanAttachments } from '../../db/services/attachments';
-import { countFolderContents, createFolder, createNote, createNoteFromTemplate, deleteFolder, deleteTemplate, descendantFolderIds, moveFolder, updateFolder, updateTemplate } from '../../db/services/notes';
+import { countFolderContents, createFolder, createNote, createNoteFromTemplate, deleteFolder, deleteTemplate, descendantFolderIds, moveFolder, openDailyNote, updateFolder, updateTemplate } from '../../db/services/notes';
 import { reorderSibling, wouldCycle } from '../../db/services/habits';
 import { markdownPlainText } from '../../domain/markdown';
 import { useSettings } from '../../app/context';
@@ -138,6 +138,7 @@ export default function NotesPage() {
     <div className="page">
       <PageHeader title={currentFolder?.name ?? t.nav.notes}
         actions={<>
+          <button className="btn" onClick={() => void openDailyNote().then((n) => navigate(`/notes/${n.id}`))} title="Notiz für heute öffnen oder anlegen"><CalendarDays size={16} /> Heute</button>
           <button className="btn" onClick={() => setTemplatesOpen(true)}><FileStack size={16} /> Vorlagen</button>
           {templates.length > 0 && <Menu trigger={<>Aus Vorlage</>} label="Neue Notiz aus Vorlage" items={templates.map((tp) => ({ label: tp.name, onSelect: () => newNote(tp.id) }))} />}
           <button className="btn btn-primary" onClick={() => newNote()}><Plus size={16} /> Notiz</button>

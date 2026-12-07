@@ -6,7 +6,7 @@
 import { defineLanguageFacet, Language, languageDataProp } from '@codemirror/language';
 import { GFM, parser as baseParser, type DelimiterType, type MarkdownConfig } from '@lezer/markdown';
 
-const WIKI_BODY = /^([^\]\n|#]+)(?:#[^\]\n|]*)?(?:\|[^\]\n]*)?\]\]/;
+const WIKI_BODY = /^([^\]\n|#]*)(#[^\]\n|]*)?(?:\|[^\]\n]*)?\]\]/;
 
 /** `[[Target#Heading|Alias]]` → WikiLink, `![[file.jpg|300]]` → Embed. Marks are the brackets. */
 const WikiLinks: MarkdownConfig = {
@@ -18,7 +18,8 @@ const WikiLinks: MarkdownConfig = {
       if (embed ? cx.char(pos + 1) !== 91 || cx.char(pos + 2) !== 91 : next !== 91 /* [ */ || cx.char(pos + 1) !== 91) return -1;
       const open = pos + (embed ? 3 : 2);
       const m = WIKI_BODY.exec(cx.slice(open, cx.end));
-      if (!m || !m[1]!.trim()) return -1;
+      // `[[#Heading]]` links within the note; `[[]]` is no link.
+      if (!m || (!m[1]!.trim() && !m[2]?.slice(1).trim())) return -1;
       const end = open + m[0].length;
       return cx.addElement(cx.elt(embed ? 'Embed' : 'WikiLink', pos, end, [cx.elt('WikiMark', pos, open), cx.elt('WikiMark', end - 2, end)]));
     },
