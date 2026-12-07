@@ -19,22 +19,19 @@ async function need(store: Store, table: 'notes' | 'noteFolders' | 'noteTemplate
   return e;
 }
 
-/** Template variables as in the app ({{title}}, {{date}}, {{time}}); wall time is Europe/Berlin because the server has no user time zone. */
-function applyVars(text: string, vars: Record<'title' | 'date' | 'time', string>): string {
-  return text.replace(/\{\{\s*(title|date|time)\s*\}\}/g, (_m, k: 'title' | 'date' | 'time') => vars[k]);
-}
+type Vars = { title: string; date?: string; time?: string };
 
-function wallClock(ms: number): { date: string; time: string } {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-      .formatToParts(new Date(ms)).map((x) => [x.type, x.value]),
-  );
-  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+/** Template variables as in the app ({{title}}, {{date}}, {{time}}). The Function never guesses "today": date and time come from the caller. */
+function applyVars(text: string, vars: Vars): string {
+  return text.replace(/\{\{\s*(title|date|time)\s*\}\}/g, (_m, k: 'title' | 'date' | 'time') => {
+    const v = vars[k];
+    if (v === undefined) throw new ToolError(`this template uses {{${k}}}: pass ${k === 'date' ? "today's date as `date` (YYYY-MM-DD)" : 'the current time as `time` (HH:MM)'} in the user's local time`);
+    return v;
+  });
 }
 
 /** Mirrors fromTemplate in src/db/services/notes.ts. */
-function fromTemplate(t: Entity, title: string, now: number): { body: string; properties: FieldMap } {
-  const vars = { title, ...wallClock(now) };
+function fromTemplate(t: Entity, vars: Vars): { body: string; properties: FieldMap } {
   const props: FieldMap = {};
   for (const [k, v] of Object.entries((t.data.properties as FieldMap | undefined) ?? {})) {
     props[k] = typeof v === 'string' ? applyVars(v, vars) : Array.isArray(v) ? [...v] : v;
@@ -102,7 +99,7 @@ export const noteTools = [
     name: 'create_note',
     title: 'Create note',
     description:
-      'Creates a note. Without a body, the template (templateId, or the default template of the folder) provides body and properties. Returns the id. ' + SEARCH_FIRST,
+      'Creates a note. Without a body, the template (templateId, or the default template of the folder) provides body and properties. If the template contains {{date}} or {{time}}, pass `date` (YYYY-MM-DD) and `time` (HH:MM) in the user\'s local time; the server does not know the user\'s date. Returns the id. ' + SEARCH_FIRST,
     input: {
       title: z.string().min(1),
       body: z.string().optional(),
@@ -111,14 +108,19 @@ export const noteTools = [
       tags: z.array(z.string()).optional(),
       properties: properties.optional(),
       color: z.enum(COLORS).optional(),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
     },
     async run(a, store) {
       const folder = a.folderId ? await need(store, 'noteFolders', a.folderId, 'note folder') : null;
-      const templateId = a.templateId ?? (a.body === undefined ? (folder?.data.defaultTemplateId as string | undefined) : undefined);
-      const template = templateId ? await need(store, 'noteTemplates', templateId, 'note template') : null;
+      const template = a.templateId
+        ? await need(store, 'noteTemplates', a.templateId, 'note template')
+        : a.body === undefined && typeof folder?.data.defaultTemplateId === 'string'
+          ? await store.get('noteTemplates', folder.data.defaultTemplateId) // a dangling folder default is ignored, like in the app
+          : null;
       const now = store.now();
       const id = store.newId();
-      const fromT = template && a.body === undefined ? fromTemplate(template, a.title, now) : null;
+      const fromT = template && a.body === undefined ? fromTemplate(template, { title: a.title, date: a.date, time: a.time }) : null;
       const record = newNote(
         {
           title: a.title, folderId: a.folderId ?? null, tags: a.tags,
@@ -127,7 +129,7 @@ export const noteTools = [
         },
         { id, now },
       );
-      if (template) record.templateId = template.id;
+      if (fromT && template) record.templateId = template.id;
       if (a.color) record.color = a.color;
       await store.push([createOp('notes', id, record, opId(store), now)]);
       return { id };

@@ -121,10 +121,10 @@ describe('create_note', () => {
   });
 
   it('fills template variables and lets explicit properties win', async () => {
-    await env.seed('noteTemplates', 't1', { name: 'T', title: '', body: '# {{title}} {{ date }}', properties: { status: 'offen', stand: '{{title}}' } });
-    const { id } = (await env.call('create_note', { title: 'Abc', templateId: 't1', properties: { status: 'neu' } })) as { id: string };
+    await env.seed('noteTemplates', 't1', { name: 'T', title: '', body: '# {{title}} {{ date }} {{time}}', properties: { status: 'offen', stand: '{{title}}' } });
+    const { id } = (await env.call('create_note', { title: 'Abc', templateId: 't1', date: '2026-12-07', time: '08:05', properties: { status: 'neu' } })) as { id: string };
     const d = (await env.store.get('notes', id))!.data;
-    expect(d.body).toMatch(/^# Abc \d{4}-\d{2}-\d{2}$/);
+    expect(d.body).toBe('# Abc 2026-12-07 08:05');
     expect(d.properties).toEqual({ status: 'neu', stand: 'Abc' });
   });
 
@@ -134,6 +134,32 @@ describe('create_note', () => {
     const { id } = (await env.call('create_note', { title: 'X', folderId: 'f1', body: 'mein Text', tags: ['a'], color: 'blue' })) as { id: string };
     const d = (await env.store.get('notes', id))!.data;
     expect(d).toMatchObject({ body: 'mein Text', properties: {}, tags: ['a'], color: 'blue' });
+    expect(d).not.toHaveProperty('templateId');
+  });
+
+  it('template placeholders need the date and time from the caller', async () => {
+    await env.seed('noteTemplates', 't1', { name: 'T', title: '', body: 'x {{date}}', properties: {} });
+    await env.seed('noteTemplates', 't2', { name: 'T2', title: '', body: 'x', properties: { zeit: '{{time}}' } });
+    await env.seed('noteTemplates', 't3', { name: 'T3', title: '', body: '# {{title}}', properties: {} });
+    await expect(env.call('create_note', { title: 'A', templateId: 't1' })).rejects.toThrow(/\{\{date\}\}.*local time/);
+    await expect(env.call('create_note', { title: 'A', templateId: 't2' })).rejects.toThrow(/\{\{time\}\}/);
+    await expect(env.call('create_note', { title: 'A', templateId: 't1', date: '07.12.2026' })).rejects.toThrow();
+    expect(await env.call('create_note', { title: 'A', templateId: 't3' })).toHaveProperty('id');
+  });
+
+  it('a folder default template that no longer exists is ignored', async () => {
+    await env.seed('noteFolders', 'f1', { name: 'F', parentId: null, archived: false, defaultTemplateId: 'gone' });
+    const { id } = (await env.call('create_note', { title: 'X', folderId: 'f1' })) as { id: string };
+    const d = (await env.store.get('notes', id))!.data;
+    expect(d).toMatchObject({ body: '', properties: {} });
+    expect(d).not.toHaveProperty('templateId');
+  });
+
+  it('templateId is not stored when an explicit body skipped the template', async () => {
+    await env.seed('noteTemplates', 't1', { name: 'T', title: '', body: 'TPL', properties: {} });
+    const { id } = (await env.call('create_note', { title: 'X', templateId: 't1', body: 'eigener Text' })) as { id: string };
+    const d = (await env.store.get('notes', id))!.data;
+    expect(d.body).toBe('eigener Text');
     expect(d).not.toHaveProperty('templateId');
   });
 
