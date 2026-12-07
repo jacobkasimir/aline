@@ -154,6 +154,7 @@ This applies, in order, the files in [`supabase/migrations`](supabase/migrations
 | `…100100_push.sql` | push subscriptions, notification settings (quiet hours, time zone), delivery log; dispatcher functions callable only by the service role |
 | `…100200_realtime.sql` | adds the content-free `sync_state` table to Realtime (devices are only told "something changed") |
 | `…100300_cron.sql` | enables `pg_cron` + `pg_net`, schedules the push dispatcher (every minute) and weekly cleanup |
+| `20261208100000_mcp.sql` | device ownership for OAuth clients (Claude connector, step 10) |
 
 Check afterwards: *Database → Tables* shows RLS **enabled** on every table, and *Advisors →
 Security* reports no errors. The repository tests the same SQL against a real Postgres
@@ -256,7 +257,91 @@ reports as expired. Notifications therefore arrive within about a minute of the 
 To pause all push delivery: `select cron.unschedule('aline-push-dispatch');`
 (re-enable by running the `cron.schedule` statement from the migration again).
 
-## 10. Test the production application
+## 10. Connect Claude (MCP connector)
+
+Optional. Lets Claude (claude.ai, Claude app) work with Aline as a custom connector: create
+tasks and notes, link them, log habits, and add finance transactions. Claude **cannot read
+spending totals or budgets**; it only creates transactions. Access goes through Supabase's OAuth
+server, so every Claude connection is a grant you can revoke in the app.
+
+**a) Signing keys.** *Project Settings → JWT Keys*: the project must use **asymmetric signing
+keys** (tokens carry a `kid`). The function rejects legacy HS256 tokens. New projects have this by
+default; on older ones use *Migrate JWT secret*, then rotate to an ECC (P-256) or RSA key.
+
+**b) OAuth server.** *Authentication → OAuth Server* (hosted dashboard; `supabase/config.jsonc`
+only affects local development):
+1. Enable the OAuth server.
+2. Enable **dynamic client registration** (Claude registers itself).
+3. Set the authorization path / URL to `https://<app-domain>/oauth/consent`.
+
+**c) Migration.** If `supabase db push` complains about migration history, run
+`npx supabase migration repair` for the stamps that are out of sync first (see step 6), then:
+
+```bash
+npx supabase db push        # applies 20261208100000_mcp.sql (OAuth device ownership)
+```
+
+**d) Deploy the function.** It validates OAuth tokens itself, so the gateway must not require a
+JWT for the unauthenticated discovery request (this is also set in `supabase/config.jsonc`):
+
+```bash
+npx supabase functions deploy mcp --no-verify-jwt
+```
+
+Do not deploy with a frozen lockfile (`--frozen`): `supabase/functions/deno.lock` does not yet
+list the MCP dependencies. The function imports `shared/sync` via a relative path; the CLI
+bundles it on deploy. If the deploy fails to resolve it, mirror the folder into
+`supabase/functions/_shared/sync` and re-run the sync tests. Optionally run
+`deno check supabase/functions/mcp/index.ts` first (watch for duplicate `SupabaseClient` type
+errors).
+
+The Edge runtime must provide `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (or
+`SUPABASE_PUBLISHABLE_KEYS`); Supabase injects them. If they are missing, requests fail with a
+500 before reaching the handler: check *Edge Functions → mcp → Logs*.
+
+**e) Verify from the command line:**
+
+```bash
+# 1. Unauthenticated call must be 401 with a resource_metadata hint on the public origin
+curl -i -X POST https://<project-ref>.supabase.co/functions/v1/mcp
+#    → HTTP/2 401, www-authenticate: Bearer resource_metadata="https://<project-ref>.supabase.co/functions/v1/mcp/oauth-protected-resource"
+
+# 2. Protected-resource metadata
+curl -s https://<project-ref>.supabase.co/functions/v1/mcp/oauth-protected-resource
+#    → "resource": ".../functions/v1/mcp", "authorization_servers": ["https://<project-ref>.supabase.co/auth/v1"]
+
+# 3. Authorization server metadata exists
+curl -s https://<project-ref>.supabase.co/auth/v1/.well-known/oauth-authorization-server
+```
+
+**f) Add it in Claude.** claude.ai → *Settings → Connectors → Add custom connector*, URL
+`https://<project-ref>.supabase.co/functions/v1/mcp`. Claude opens Aline's consent page
+(`/oauth/consent`). Sign in there with **e-mail + password**; magic-link and e-mail-confirmation
+flows lose the pending `authorization_id`. Signing in on that page also registers this browser as
+a sync device. Approve. The first tool call creates one device named "Claude" in the device list.
+
+**g) Revoke access.** In Aline: *Einstellungen → Konto & Synchronisierung → Verbundene Apps* →
+disconnect. The next call from Claude then fails. Claude's device is listed there instead of
+under the normal device controls.
+
+**Known limitations (v1)**
+- `[[wikilinks]]` in notes written by Claude become links only after the note is edited once in
+  the app (synced notes do not rebuild the link index).
+- Renaming a task through Claude does not update `[[old title]]` links in notes.
+- Only tokens issued through the OAuth server work; Aline's own session tokens are answered with 403.
+
+**End-to-end check** (after deploying; needs a phone or second device for the sync part)
+- [ ] The three `curl` checks in (e) return the expected results.
+- [ ] After connecting, the token carries `client_id` and role `authenticated`; exactly one device
+      "Claude" appears after the first tool call (not one per call).
+- [ ] In claude.ai: "I want to apply to Company X, deadline Friday" → a task and a note are
+      created and linked, and both appear on the phone after sync.
+- [ ] "How much did I spend this month?" → Claude cannot answer (no read access to finance).
+- [ ] "Log 12.50 EUR lunch" → the transaction appears in Aline.
+- [ ] Revoke under *Verbundene Apps* → the next call in Claude fails, and Claude needs to
+      reconnect.
+
+## 11. Test the production application
 
 Work through this list on the production URL after each significant release.
 

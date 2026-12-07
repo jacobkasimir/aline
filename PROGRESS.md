@@ -19,6 +19,7 @@ The application builds and runs. Every milestone from the brief has a working im
 | 10 MCP connection (empty tool registry) | Removed in milestone 12 together with the self-hosted server (it exposed no data or tools) |
 | 12 Migration to one PWA on Cloudflare Pages + Supabase (2026-12-07): Capacitor/Docker/Node server/Netlify removed; Supabase Auth (guest mode, password, e-mail code, reset), Postgres sync with RLS + Realtime, first-sign-in merge, Web Push via Edge Functions + cron with quiet hours, merge import, update prompt with hourly checks, CSP/cache headers | Done in code; SQL tested in PGlite (RLS, RPCs, merge parity, two devices, push dispatcher). Not yet run against a real Supabase project or deployed – see DEPLOYMENT.md |
 | 13 Notes editor upgrade (2026-12-07): `/` menu, tables, larger toolbar, ⌘F search, folding, outline, `>>`/`@` quick links, heading links, note embeds, unlinked mentions, daily note, note colours, sorting (changed/created/title/colour) and colour/tag filters | Done; unit tests and checked in the browser on desktop and phone width |
+| 14 Claude connector (2026-12-07): MCP Edge Function (`supabase/functions/mcp`) behind Supabase OAuth server, tools for notes/tasks/links/habits/transactions, consent page `/oauth/consent`, Verbundene Apps in Einstellungen → Konto & Synchronisierung | Done in code and unit-tested; not deployed. Deploy checks and end-to-end checklist in DEPLOYMENT.md step 10 |
 
 ## Architectural decisions
 
