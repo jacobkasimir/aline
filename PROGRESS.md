@@ -37,6 +37,7 @@ The application builds and runs. Every milestone from the brief has a working im
 ## Open items and ideas
 
 - Test sync with real phones over HTTPS, a real Claude client, and the Docker image.
+- MCP connector: `[[wiki links]]` in notes written by Claude are not indexed until the note is edited in the app (`src/sync/apply.ts` does not rebuild the link index for synced notes, and the Function does not maintain it). Acceptable for v1.
 - Optional additive habit increments (today: absolute values, concurrent edits become conflicts).
 
 - Inline rich text in note paragraphs, and a folder "database" view with shared field columns.
