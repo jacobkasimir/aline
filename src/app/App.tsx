@@ -24,6 +24,7 @@ const InsightsPage = lazy(() => import('../features/insights/InsightsPage'));
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage'));
 const MorePage = lazy(() => import('../features/settings/MorePage'));
 const AccountSettings = lazy(() => import('../features/settings/AccountSettings'));
+const ConsentPage = lazy(() => import('../features/oauth/ConsentPage'));
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -58,6 +59,8 @@ function Gate() {
   useStorageErrorToasts();
   // A fresh device that signs in (or opens an e-mail link) gets its content from the account,
   // so the first-run flow is skipped in favour of the account page.
+  // OAuth consent (e.g. MCP connector) works independently of first-run onboarding.
+  if (location.pathname === '/oauth/consent') return <Suspense fallback={<Loading />}><ConsentPage /></Suspense>;
   if (!settings.onboardingDone && (location.pathname.startsWith('/settings/account') || urlHasAuthCallback())) {
     return (
       <div className="page page-narrow onboarding-account">
