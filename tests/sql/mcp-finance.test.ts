@@ -72,6 +72,20 @@ describe('finance lock for OAuth tokens', () => {
     expect((await asApp(() => db.query('select * from public.sync_conflicts'))).rows).toHaveLength(1);
   });
 
+  it('claude cannot reclassify finance conflicts with a filterless update', async () => {
+    await db.query(`insert into public.sync_conflicts (user_id, tbl, entity_id, kind, snapshot) values ($1, 'transactions', 'tx-1', 'field', '{"title":"Gehalt"}')`, [A]);
+    await asClaude(() => db.query(`update public.sync_conflicts set tbl = 'tasks'`));
+    expect((await asClaude(() => db.query('select * from public.sync_conflicts'))).rows).toHaveLength(0);
+    const r = await asApp(() => db.query<{ tbl: string }>('select tbl from public.sync_conflicts'));
+    expect(r.rows.map((x) => x.tbl)).toEqual(['transactions']);
+  });
+
+  it('claude cannot insert finance conflicts', async () => {
+    await expect(
+      asClaude(() => db.query(`insert into public.sync_conflicts (tbl, entity_id, kind) values ('transactions', 'x', 'field')`)),
+    ).rejects.toThrow(/row-level security/);
+  });
+
   it('app token unchanged', async () => {
     for (const t of FINANCE) {
       const res = await pushApp([create(`own-${t}`, { title: t }, t as SyncOp['table'])]);

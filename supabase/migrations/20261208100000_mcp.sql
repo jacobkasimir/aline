@@ -35,6 +35,12 @@ create policy "oauth: no finance entities (update)" on public.sync_entities as r
   with check (not (public.mcp_is_oauth() and tbl in ('transactions', 'recurring', 'planned', 'budgets')));
 create policy "oauth: no finance conflicts (select)" on public.sync_conflicts as restrictive for select to authenticated
   using (not (public.mcp_is_oauth() and tbl in ('transactions', 'recurring', 'planned', 'budgets')));
+-- Without these an UPDATE without WHERE could rewrite `tbl` and make a finance conflict readable.
+create policy "oauth: no finance conflicts (insert)" on public.sync_conflicts as restrictive for insert to authenticated
+  with check (not (public.mcp_is_oauth() and tbl in ('transactions', 'recurring', 'planned', 'budgets')));
+create policy "oauth: no finance conflicts (update)" on public.sync_conflicts as restrictive for update to authenticated
+  using (not (public.mcp_is_oauth() and tbl in ('transactions', 'recurring', 'planned', 'budgets')))
+  with check (not (public.mcp_is_oauth() and tbl in ('transactions', 'recurring', 'planned', 'budgets')));
 
 -- ---------------------------------------------------------------------------
 -- Create-only transaction entry for Claude
