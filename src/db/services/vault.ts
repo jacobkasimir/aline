@@ -24,10 +24,11 @@ import { attachmentBaseName, attachmentNames, isImageFileName, normaliseProperti
 import { mimeForName, safeAttachmentName, sameBytes, uniqueAttachmentName } from '../../domain/attachments';
 import { uuid } from '../../domain/ids';
 import { isDateKey } from '../../domain/dates';
+import { noteColorLabel, parseNoteColor } from '../../domain/noteColors';
 
 export const BACKUP_PATH = '.aline/aline-backup.json';
 export const ATTACHMENT_DIR = 'Anhänge';
-const RESERVED = ['aline-id', 'tags', 'erstellt', 'geändert', 'angeheftet', 'favorit', 'archiviert', 'vorlage'];
+const RESERVED = ['aline-id', 'tags', 'erstellt', 'geändert', 'angeheftet', 'favorit', 'archiviert', 'vorlage', 'farbe'];
 
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 19);
 
@@ -38,7 +39,7 @@ function frontmatter(data: Record<string, unknown>): string {
 }
 
 /** One note as an Obsidian `.md` file. */
-export function noteToMarkdownFile(n: Pick<Note, 'id' | 'body' | 'properties' | 'tags' | 'createdAt' | 'updatedAt' | 'pinned' | 'favorite' | 'archived'>): string {
+export function noteToMarkdownFile(n: Pick<Note, 'id' | 'body' | 'properties' | 'tags' | 'createdAt' | 'updatedAt' | 'pinned' | 'favorite' | 'archived' | 'color'>): string {
   const fm = frontmatter({
     ...Object.fromEntries(Object.entries(n.properties ?? {}).filter(([k]) => !RESERVED.includes(k))),
     tags: n.tags,
@@ -48,6 +49,7 @@ export function noteToMarkdownFile(n: Pick<Note, 'id' | 'body' | 'properties' | 
     angeheftet: n.pinned,
     favorit: n.favorite,
     archiviert: n.archived,
+    farbe: n.color ? noteColorLabel(n.color).toLocaleLowerCase('de') : undefined,
   });
   return `${fm}${fm ? '\n' : ''}${n.body}`;
 }
@@ -294,6 +296,7 @@ export async function applyMarkdownImport(plan: Extract<ImportPlan, { kind: 'mar
       pinned: p.meta.angeheftet === true,
       favorite: p.meta.favorit === true,
       archived: p.meta.archiviert === true,
+      ...(parseNoteColor(p.meta.farbe) ? { color: parseNoteColor(p.meta.farbe) } : {}),
       body: renameAttachmentRefs(p.body, renames),
       properties,
       rev: 1,

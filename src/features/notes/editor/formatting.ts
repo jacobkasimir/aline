@@ -105,3 +105,37 @@ export function toggleTaskDone(value: string, pos: number): TextEdit {
   const at = from + m[1]!.length;
   return { from: at, to: at + 1, insert: m[2] === ' ' ? 'x' : ' ', selStart: pos, selEnd: pos };
 }
+
+const NUMBERED = /^([ \t]*)\d{1,9}[.)][ \t]+/;
+
+/** Numbered list button: `1. `, `2. ` … on the selected lines, or plain text if they are numbered already. */
+export function toggleNumberedList(value: string, a: number, b: number): TextEdit {
+  return lineEdit(value, a, b, (lines) => {
+    const nonEmpty = lines.filter((l) => l.trim());
+    const all = nonEmpty.length > 0 && nonEmpty.every((l) => NUMBERED.test(l));
+    let n = 0;
+    return lines.map((l) => {
+      if (all) return l.replace(NUMBERED, '$1');
+      if (!l.trim() && lines.length > 1) return l;
+      n++;
+      if (ANY_LIST.test(l)) return l.replace(ANY_LIST, `$1${n}. `);
+      return l.replace(/^([ \t]*)/, `$1${n}. `);
+    });
+  });
+}
+
+const QUOTE = /^[ \t]*>[ \t]?/;
+
+/** Quote button: `> ` on the selected lines, or plain text if they all are quoted already. */
+export function toggleQuote(value: string, a: number, b: number): TextEdit {
+  return lineEdit(value, a, b, (lines) => {
+    const nonEmpty = lines.filter((l) => l.trim());
+    const all = nonEmpty.length > 0 && nonEmpty.every((l) => QUOTE.test(l));
+    return lines.map((l) => (all ? l.replace(QUOTE, '') : `> ${l}`.replace(/^> $/, '>')));
+  });
+}
+
+/** Replaces the caret's whole line prefix (heading, list, quote markers) with `prefix`. */
+export function setLinePrefix(value: string, a: number, b: number, prefix: string): TextEdit {
+  return lineEdit(value, a, b, (lines) => lines.map((l) => (!l.trim() && lines.length > 1 ? l : prefix + l.replace(HEADING, '').replace(QUOTE, '').replace(ANY_LIST, '').replace(/^[ \t]+/, ''))));
+}

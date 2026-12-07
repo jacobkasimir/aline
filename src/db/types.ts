@@ -1,5 +1,6 @@
 import type { DateKey, MonthKey, WallTime } from '../domain/dates';
 import type { RecurrenceRule } from '../domain/recurrence';
+import type { NoteColor } from '../domain/noteColors';
 
 /** Common timestamps (epoch ms, UTC instants). */
 export interface Timestamps {
@@ -357,6 +358,8 @@ export interface Note extends Timestamps {
   archived: boolean;
   body: string;
   properties: NoteProperties;
+  /** Colour label for the list (see domain/noteColors.ts); absent = none. */
+  color?: NoteColor;
   /** Monotonic revision counter used to detect concurrent edits. */
   rev: number;
   templateId?: string;

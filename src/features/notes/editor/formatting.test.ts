@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyTextEdit, type TextEdit } from '../../../domain/markdown';
-import { toggleBulletList, toggleCode, toggleHeading, toggleTaskDone, toggleWrap } from './formatting';
+import { setLinePrefix, toggleBulletList, toggleCode, toggleHeading, toggleNumberedList, toggleQuote, toggleTaskDone, toggleWrap } from './formatting';
 import { wikiOptions } from './wikiCompletion';
 
 /** `[` `]` mark the selection (or `|` the caret); the result is shown the same way. */
@@ -70,5 +70,20 @@ describe('wikiOptions', () => {
     expect(wikiOptions(c, 'n1', 'steu').map((o) => o.insert)).toEqual(['Steuer', 'Aufgaben/Steuer', 'Steuer abgeben', 'steu']);
     expect(wikiOptions(c, 'n1', 'Steuer').some((o) => !o.id)).toBe(false);
     expect(wikiOptions(c, 'n1', '').map((o) => o.id)).toEqual(['n2', 't2', 't1']);
+  });
+});
+
+describe('numbered lists, quotes and line prefixes', () => {
+  it('numbers lines 1..n and removes the numbers again', () => {
+    expect(run('[a\nb\nc]', toggleNumberedList)).toBe('[1. a\n2. b\n3. c]');
+    expect(run('[1. a\n2. b]', toggleNumberedList)).toBe('[a\nb]');
+  });
+  it('toggles a quote', () => {
+    expect(run('Zit|at', toggleQuote)).toBe('> Zit|at');
+    expect(run('> Zit|at', toggleQuote)).toBe('Zit|at');
+  });
+  it('setLinePrefix replaces heading, list or quote markers', () => {
+    expect(run('## Ti|tel', (v, a, b) => setLinePrefix(v, a, b, '- [ ] '))).toBe('- [ ] Ti|tel');
+    expect(run('- [x] Auf|gabe', (v, a, b) => setLinePrefix(v, a, b, '# '))).toBe('# Auf|gabe');
   });
 });

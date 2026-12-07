@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowRight, Moon, Plus, Search, Sun } from 'lucide-react';
+import { ArrowRight, CalendarDays, Moon, Plus, Search, Sun } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { buildIndex, normalize, searchIndex, type SearchDoc, type SearchType } from '../../db/services/search';
 import { updateSettings } from '../../db/services/settings';
+import { openDailyNote } from '../../db/services/notes';
 import { NAV } from '../../app/nav';
 import { t } from '../../i18n/de';
 import type { QuickKind } from '../capture/QuickAdd';
@@ -79,6 +80,7 @@ export function CommandPalette({ open, onClose, onQuickAdd, navigate }: { open: 
   };
   const commands: Cmd[] = useMemo(() => [
     ...(['task', 'note', 'habit', 'expense', 'income', 'reminder'] as QuickKind[]).map((k) => ({ id: `new-${k}`, group: 'Erstellen', title: `Neu: ${{ task: 'Aufgabe', note: 'Notiz', habit: 'Gewohnheit', expense: 'Ausgabe', income: 'Einnahme', reminder: 'Erinnerung' }[k]}`, icon: <Plus size={16} />, run: () => onQuickAdd(k) })),
+    { id: 'daily-note', group: 'Erstellen', title: 'Tagesnotiz öffnen', icon: <CalendarDays size={16} />, run: () => { void openDailyNote().then((n) => go(`/notes/${n.id}`)); } },
     ...Object.values(NAV).map((n) => ({ id: `nav-${n.path}`, group: 'Gehe zu', title: n.label, icon: <ArrowRight size={16} />, run: () => go(n.path) })),
     { id: 'nav-reminders', group: 'Gehe zu', title: t.nav.reminders, icon: <ArrowRight size={16} />, run: () => go('/reminders') },
     { id: 'nav-backup', group: 'Gehe zu', title: 'Sicherung & Daten', icon: <ArrowRight size={16} />, run: () => go('/settings/backup') },

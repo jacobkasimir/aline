@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Archive, ArrowDownWideNarrow, Download, FileStack, History, ListChecks, Pin, Share, Star, Trash2 } from 'lucide-react';
+import { Archive, ArrowDownWideNarrow, Download, FileStack, History, ListChecks, ListTree, Pin, Share, Star, Trash2 } from 'lucide-react';
 import { db } from '../../db/db';
 import type { Note, NoteProperties } from '../../db/types';
 import { cascadeRename, deleteNote, refreshLinksForTitle, restoreDeletedNote, restoreRevision, saveAsTemplate, saveNote, updateNoteMeta } from '../../db/services/notes';
 import { noteToMarkdownFile } from '../../db/services/vault';
 import { moveCheckedToBottom, setAllTasks, taskCheckboxOffsets, toggleTaskCheckbox, safeFileName } from '../../domain/markdown';
+import { findHeading, noteHeadings, type NoteHeading } from '../../domain/noteStructure';
 import { useSettings } from '../../app/context';
 import { markDirty, registerFlusher } from '../../app/pendingSaves';
 import { Callout, EmptyState, Loading, Segmented } from '../../ui/Basics';
@@ -20,7 +21,10 @@ import { downloadFile } from '../settings/storage';
 import { folderPath } from './folders';
 import { LinksPanel } from '../shared/LinksPanel';
 import { RemindersInline } from '../shared/RemindersInline';
-import { MarkdownEditor } from './MarkdownEditor';
+import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor';
+import { UnlinkedMentions } from './UnlinkedMentions';
+import { NoteColorDot, noteColorMenu } from './NoteColor';
+import { noteColorLabel } from '../../domain/noteColors';
 import { MarkdownView, useLinkTargets } from './MarkdownView';
 import { PropertiesEditor } from './PropertiesEditor';
 import { SHARE_MESSAGES, shareNote } from './share';
@@ -75,6 +79,8 @@ function Editor({ initial }: { initial: Note }) {
   const token = useRef({});
   const titleAtFocus = useRef(initial.title);
   const targets = useLinkTargets();
+  const editorRef = useRef<MarkdownEditorHandle>(null);
+  const { hash } = useLocation();
 
   const live = useLiveQuery(() => db.notes.get(initial.id), [initial.id]);
   const folders = useLiveQuery(() => db.noteFolders.toArray(), []) ?? [];
@@ -184,6 +190,24 @@ function Editor({ initial }: { initial: Note }) {
 
   const path = folderPath(folders, meta.folderId);
 
+  /** Outline and `[[Note#Heading]]`: jump to a heading in either view. */
+  const goToHeading = useCallback((h: NoteHeading) => {
+    if (mode === 'edit') editorRef.current?.goToHeading(h.text);
+    else document.getElementById(h.slug)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [mode]);
+  const headings = useMemo(() => noteHeadings(doc.body), [doc.body]);
+
+  // Opened through a link to a heading (`/notes/id#Heading`): scroll there once the note is shown.
+  useEffect(() => {
+    if (!hash) return;
+    let wanted = hash.slice(1);
+    try { wanted = decodeURIComponent(wanted); } catch { /* keep as is */ }
+    const h = findHeading(latest.current.body, wanted);
+    if (!h) return;
+    const id = window.setTimeout(() => goToHeading(h), 60);
+    return () => window.clearTimeout(id);
+  }, [hash, goToHeading]);
+
   const share = async () => {
     const msg = SHARE_MESSAGES[await shareNote(latest.current)];
     if (msg) toast(msg);
@@ -207,11 +231,18 @@ function Editor({ initial }: { initial: Note }) {
   return (
     <div className="page page-narrow" onKeyDown={onKeyDown} onBlur={() => { if (dirty.current) void save(); }}>
       <div className="row-wrap" style={{ marginBottom: 12 }}>
-        <nav className="breadcrumbs" aria-label="Pfad" style={{ flex: 1, minWidth: 0 }}>
+        <nav className="breadcrumbs note-crumbs" aria-label="Pfad" style={{ flex: 1, minWidth: 0 }}>
           <Link to="/notes">{t.nav.notes}</Link>
           {path.map((f) => <span key={f.id} className="row" style={{ gap: 4 }}>›<Link to={`/notes?folder=${f.id}`}>{f.name}</Link></span>)}
         </nav>
         <Segmented label="Ansicht" value={mode} onChange={setMode} options={[{ value: 'edit', label: 'Bearbeiten' }, { value: 'read', label: 'Lesen' }]} />
+        {headings.length > 0 && (
+          <Menu label="Gliederung" trigger={<><ListTree size={15} /><span className="sr-only">Gliederung</span></>} items={[
+            { heading: 'Gliederung' },
+            ...headings.map((h) => ({ label: `${'\u2003'.repeat(Math.max(0, h.level - Math.min(...headings.map((x) => x.level))))}${h.text}`, onSelect: () => goToHeading(h) })),
+          ]} />
+        )}
+        <Menu label="Farbe" trigger={<><NoteColorDot color={meta.color} className="note-dot-lg" /><span className="sr-only">Farbe: {noteColorLabel(meta.color)}</span></>} items={noteColorMenu(meta)} />
         <button type="button" className="icon-btn" aria-pressed={meta.pinned} aria-label={meta.pinned ? 'Nicht mehr anheften' : 'Anheften'} onClick={() => updateNoteMeta(meta.id, { pinned: !meta.pinned })}><Pin size={17} fill={meta.pinned ? 'currentColor' : 'none'} /></button>
         <button type="button" className="icon-btn" aria-label="Teilen" title="Teilen" onClick={() => void share()}><Share size={17} /></button>
         <button type="button" className="icon-btn" aria-pressed={meta.favorite} aria-label={meta.favorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten'} onClick={() => updateNoteMeta(meta.id, { favorite: !meta.favorite })}><Star size={17} fill={meta.favorite ? 'currentColor' : 'none'} /></button>
@@ -283,11 +314,11 @@ function Editor({ initial }: { initial: Note }) {
         : <button type="button" className="btn btn-sm btn-ghost" style={{ marginBottom: 12 }} onClick={() => setShowProps(true)}>+ Eigenschaften</button>}
 
       {mode === 'edit'
-        ? <MarkdownEditor value={doc.body} onChange={(body) => change({ ...latest.current, body })} candidates={candidates} resolve={targets.resolve} selfId={initial.id} folderId={meta.folderId} autoFocus={!!initial.title && !initial.body} />
-        : <MarkdownView body={doc.body} folderId={meta.folderId} onToggleTask={(i) => change({ ...latest.current, body: toggleTaskCheckbox(latest.current.body, i) })} />}
+        ? <MarkdownEditor ref={editorRef} value={doc.body} onChange={(body) => change({ ...latest.current, body })} candidates={candidates} resolve={targets.resolve} selfId={initial.id} folderId={meta.folderId} autoFocus={!!initial.title && !initial.body} />
+        : <MarkdownView body={doc.body} folderId={meta.folderId} selfId={initial.id} onToggleTask={(i) => change({ ...latest.current, body: toggleTaskCheckbox(latest.current.body, i) })} />}
 
       <div className="grid-2" style={{ marginTop: 40 }}>
-        <section className="card"><LinksPanel self={{ type: 'note', id: meta.id }} /></section>
+        <section className="card"><LinksPanel self={{ type: 'note', id: meta.id }} /><UnlinkedMentions noteId={meta.id} title={doc.title} /></section>
         <section className="card"><RemindersInline sourceType="note" sourceId={meta.id} title={doc.title || 'Notiz'} /></section>
       </div>
 

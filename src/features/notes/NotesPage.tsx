@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Archive, ChevronDown, ChevronRight, FileStack, Folder, FolderPlus, LayoutGrid, List, NotebookText, Pin, Plus, Star } from 'lucide-react';
+import { Archive, ArrowDownUp, CalendarDays, X, ChevronDown, ChevronRight, FileStack, Folder, FolderPlus, LayoutGrid, List, NotebookText, Pin, Plus, Star } from 'lucide-react';
 import { db } from '../../db/db';
 import { NONE } from '../../ui/empty';
 import type { NoteFolder } from '../../db/types';
 import { pruneOrphanAttachments } from '../../db/services/attachments';
-import { countFolderContents, createFolder, createNote, createNoteFromTemplate, deleteFolder, deleteTemplate, descendantFolderIds, moveFolder, updateFolder, updateTemplate } from '../../db/services/notes';
+import { countFolderContents, createFolder, createNote, createNoteFromTemplate, deleteFolder, deleteTemplate, descendantFolderIds, moveFolder, openDailyNote, updateFolder, updateTemplate } from '../../db/services/notes';
 import { reorderSibling, wouldCycle } from '../../db/services/habits';
 import { markdownPlainText } from '../../domain/markdown';
 import { useSettings } from '../../app/context';
@@ -18,7 +18,9 @@ import { useToast } from '../../ui/Toast';
 import { t } from '../../i18n/de';
 import { folderPath } from './folders';
 import { childrenOf } from '../habits/groups';
-import { groupNotes, storeNotesView, storedNotesView, type NotesView } from './noteList';
+import { NOTES_SORT_LABEL, sectionNotes, storeNotesSort, storeNotesView, storedNotesSort, storedNotesView, type NotesSort, type NotesView } from './noteList';
+import { NoteColorDot } from './NoteColor';
+import { NOTE_COLORS, isNoteColor, noteColorLabel, type NoteColor as NoteColorKey } from '../../domain/noteColors';
 import { NoteCard, NoteRow, useNoteActions } from './NoteListItems';
 import { NotesTree } from './NotesTree';
 import './notes.css';
@@ -34,6 +36,14 @@ export default function NotesPage() {
   const [params, setParams] = useSearchParams();
   const folderSel = params.get('folder');
   const filter = params.get('filter') ?? 'all';
+  const colorParam = params.get('color');
+  const colorSel = colorParam === 'none' ? 'none' : isNoteColor(colorParam) ? colorParam : null;
+  const tagSel = params.get('tag');
+  const [sort, setSortState] = useState<NotesSort>(storedNotesSort);
+  const setSort = (v: NotesSort) => {
+    setSortState(v);
+    storeNotesSort(v);
+  };
   const [query, setQuery] = useState('');
   const [creatingFolder, setCreatingFolder] = useState<{ parent: string | null } | null>(null);
   const [renaming, setRenaming] = useState<NoteFolder | null>(null);
@@ -71,12 +81,22 @@ export default function NotesPage() {
     if (filter === 'favorites' && !n.favorite) return false;
     if (filter === 'pinned' && !n.pinned) return false;
     if (scope && (!n.folderId || !scope.has(n.folderId))) return false;
+    if (colorSel && (colorSel === 'none' ? !!n.color : n.color !== colorSel)) return false;
+    if (tagSel && !n.tags.includes(tagSel)) return false;
     if (q && !`${n.title} ${markdownPlainText(n.body)} ${n.tags.join(' ')}`.toLowerCase().includes(q)) return false;
     return true;
   }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
-  }, [notes, filter, folderSel, folders, q, showArchived]);
+  }, [notes, filter, folderSel, folders, q, showArchived, colorSel, tagSel]);
   // Recomputed with the list; "Heute"/"Gestern" only shift at midnight, which a re-render picks up.
-  const sections = useMemo(() => groupNotes(list, new Date(), s.locale), [list, s.locale]);
+  const sections = useMemo(() => sectionNotes(list, sort, new Date(), s.locale), [list, sort, s.locale]);
+  // Colours and tags in use (in this folder and archive state), for the filter chips.
+  const inScope = useMemo(() => (notes ?? []).filter((n) => (showArchived ? n.archived : !n.archived)), [notes, showArchived]);
+  const usedColors = useMemo(() => NOTE_COLORS.filter((c) => inScope.some((n) => n.color === c.key)), [inScope]);
+  const usedTags = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const n of inScope) for (const tag of n.tags) count.set(tag, (count.get(tag) ?? 0) + 1);
+    return [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'de')).map(([tag]) => tag);
+  }, [inScope]);
 
   const newNote = async (templateId?: string) => {
     const n = templateId ? await createNoteFromTemplate(templateId, folderSel) : await createNote({ folderId: folderSel });
@@ -138,6 +158,7 @@ export default function NotesPage() {
     <div className="page">
       <PageHeader title={currentFolder?.name ?? t.nav.notes}
         actions={<>
+          <button className="btn" onClick={() => void openDailyNote().then((n) => navigate(`/notes/${n.id}`))} title="Notiz für heute öffnen oder anlegen"><CalendarDays size={16} /> Heute</button>
           <button className="btn" onClick={() => setTemplatesOpen(true)}><FileStack size={16} /> Vorlagen</button>
           {templates.length > 0 && <Menu trigger={<>Aus Vorlage</>} label="Neue Notiz aus Vorlage" items={templates.map((tp) => ({ label: tp.name, onSelect: () => newNote(tp.id) }))} />}
           <button className="btn btn-primary" onClick={() => newNote()}><Plus size={16} /> Notiz</button>
@@ -172,20 +193,44 @@ export default function NotesPage() {
               <button type="button" aria-pressed={filter === 'pinned'} onClick={() => set('filter', 'pinned')}><Pin size={13} style={{ display: 'inline', verticalAlign: '-2px' }} /> Angeheftet</button>
               <button type="button" aria-pressed={filter === 'favorites'} onClick={() => set('filter', 'favorites')}><Star size={13} style={{ display: 'inline', verticalAlign: '-2px' }} /> Favoriten</button>
             </div>
+            <Menu label="Sortieren" trigger={<><ArrowDownUp size={15} /> <span className="hide-mobile">{NOTES_SORT_LABEL[sort]}</span><span className="sr-only show-mobile">Sortieren: {NOTES_SORT_LABEL[sort]}</span></>} items={[
+              { heading: 'Sortieren nach' },
+              ...(Object.keys(NOTES_SORT_LABEL) as NotesSort[]).map((k) => ({ label: NOTES_SORT_LABEL[k] + (sort === k ? ' ✓' : ''), onSelect: () => setSort(k) })),
+            ]} />
             <div className="segmented" role="group" aria-label="Darstellung">
               <button type="button" aria-pressed={view === 'list'} aria-label="Liste" title="Liste" onClick={() => setView('list')}><List size={15} /></button>
               <button type="button" aria-pressed={view === 'gallery'} aria-label="Galerie" title="Galerie" onClick={() => setView('gallery')}><LayoutGrid size={15} /></button>
             </div>
           </div>
+          {(usedColors.length > 0 || usedTags.length > 0 || colorSel || tagSel) && (
+            <div className="note-filters" role="group" aria-label="Nach Farbe oder Schlagwort filtern">
+              {usedColors.map((c) => (
+                <button key={c.key} type="button" className="chip note-filter-color" aria-pressed={colorSel === c.key} title={c.label} onClick={() => set('color', colorSel === c.key ? null : c.key)}>
+                  <NoteColorDot color={c.key} /><span className={colorSel === c.key ? '' : 'sr-only'}>{c.label}</span>
+                </button>
+              ))}
+              {usedColors.length > 0 && <button type="button" className="chip" aria-pressed={colorSel === 'none'} onClick={() => set('color', colorSel === 'none' ? null : 'none')}>Ohne Farbe</button>}
+              {usedColors.length > 0 && usedTags.length > 0 && <span className="note-filters-sep" aria-hidden />}
+              {usedTags.slice(0, 12).map((tag) => (
+                <button key={tag} type="button" className="chip" aria-pressed={tagSel === tag} onClick={() => set('tag', tagSel === tag ? null : tag)}>#{tag}</button>
+              ))}
+              {tagSel && !usedTags.slice(0, 12).includes(tagSel) && <button type="button" className="chip" aria-pressed onClick={() => set('tag', null)}>#{tagSel}</button>}
+              {(colorSel || tagSel) && (
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => { const n = new URLSearchParams(params); n.delete('color'); n.delete('tag'); setParams(n, { replace: true }); }}>
+                  <X size={14} /> Filter zurücksetzen{colorSel ? ` (${noteColorLabel(colorSel === 'none' ? undefined : colorSel)})` : ''}
+                </button>
+              )}
+            </div>
+          )}
           {notes === undefined ? null : list.length === 0 ? (
-            <div className="card"><EmptyState icon={<NotebookText size={20} />} title={q || filter !== 'all' ? 'Keine passenden Notizen' : showArchived ? 'Keine archivierten Notizen' : 'Noch keine Notizen hier'} action={!showArchived ? <button className="btn" onClick={() => newNote()}><Plus size={16} /> Notiz anlegen</button> : undefined}>
+            <div className="card"><EmptyState icon={<NotebookText size={20} />} title={q || filter !== 'all' || colorSel || tagSel ? 'Keine passenden Notizen' : showArchived ? 'Keine archivierten Notizen' : 'Noch keine Notizen hier'} action={!showArchived ? <button className="btn" onClick={() => newNote()}><Plus size={16} /> Notiz anlegen</button> : undefined}>
               {!q && !showArchived && 'Notizen verbinden freien Text mit strukturierten Feldern — etwa Status, Deadline und Budget eines Projekts.'}
             </EmptyState></div>
           ) : (
             <div className="note-sections">
               {sections.map((sec) => (
                 <section key={sec.key} className="note-section" aria-labelledby={`ns-${sec.key}`}>
-                  <h2 id={`ns-${sec.key}`} className="group-label">{sec.key === 'pinned' && <Pin size={12} aria-hidden />}{sec.label}</h2>
+                  <h2 id={`ns-${sec.key}`} className="group-label">{sec.key === 'pinned' && <Pin size={12} aria-hidden />}{sec.key.startsWith('color-') && sec.key !== 'color-none' && <NoteColorDot color={sec.key.slice(6) as NoteColorKey} />}{sec.label}</h2>
                   {view === 'gallery' ? (
                     <ul className="note-gallery">
                       {sec.notes.map((n) => <NoteCard key={n.id} note={n} folders={folders} showFolder={!folderSel} now={nowDate} locale={s.locale} actions={actions} />)}
@@ -216,6 +261,7 @@ export default function NotesPage() {
         </Dialog>
       )}
       {deleting && <DeleteFolderDialog info={deleting} onClose={() => setDeleting(null)} onDone={() => { if (folderSel === deleting.folder.id) set('folder', null); }} />}
+      {actions.dialogs}
       <TemplatesDialog open={templatesOpen} onClose={() => setTemplatesOpen(false)} onUse={(id) => { setTemplatesOpen(false); void newNote(id); }} />
     </div>
   );

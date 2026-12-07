@@ -194,7 +194,8 @@ export function collectPreview(state: EditorState, reveal: ReadonlySet<number>, 
             const open = node.from + (name === 'Embed' ? 3 : 2);
             const inner = text(open, node.to - 2);
             const bar = inner.indexOf('|');
-            const target = (bar >= 0 ? inner.slice(0, bar) : inner).split('#')[0]!.trim();
+            const raw = (bar >= 0 ? inner.slice(0, bar) : inner).trim();
+            const target = raw.split('#')[0]!.trim();
             const isActive = active(node.from);
             if (name === 'Embed' && isImageFileName(target)) {
               const w = bar >= 0 ? Number.parseInt(inner.slice(bar + 1), 10) : NaN;
@@ -206,12 +207,12 @@ export function collectPreview(state: EditorState, reveal: ReadonlySet<number>, 
               return false;
             }
             if (isActive) {
-              items.push({ type: 'mark', from: open, to: node.to - 2, cls: 'cm-md-wikilink', wiki: target });
+              items.push({ type: 'mark', from: open, to: node.to - 2, cls: 'cm-md-wikilink', wiki: raw });
             } else {
               const shownFrom = bar >= 0 ? open + bar + 1 : open;
               hide(node.from, shownFrom);
               hide(node.to - 2, node.to);
-              if (node.to - 2 > shownFrom) items.push({ type: 'mark', from: shownFrom, to: node.to - 2, cls: 'cm-md-wikilink', wiki: target });
+              if (node.to - 2 > shownFrom) items.push({ type: 'mark', from: shownFrom, to: node.to - 2, cls: 'cm-md-wikilink', wiki: raw });
             }
             return false;
           }

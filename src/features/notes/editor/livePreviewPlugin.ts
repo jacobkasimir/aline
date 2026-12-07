@@ -153,7 +153,9 @@ function build(view: EditorView, handlers: { current: PreviewHandlers }): Decora
       case 'mark': {
         if (it.from >= it.to) break;
         if (it.wiki !== undefined) {
-          const hit = ctx.resolve?.({ target: it.wiki, title: wikiTitle(it.wiki) });
+          const target = it.wiki.split('#')[0]!.trim();
+          // `[[#Heading]]` points into this note and always resolves.
+          const hit = target ? ctx.resolve?.({ target, title: wikiTitle(target) }) : { type: 'note' as const, id: '' };
           const cls = `${it.cls}${!hit ? ' cm-md-unresolved' : hit.type === 'task' ? ' cm-md-wikilink-task' : ''}`;
           out.push(Decoration.mark({ class: cls, attributes: { 'data-wiki': it.wiki } }).range(it.from, it.to));
         } else if (it.href !== undefined) {
