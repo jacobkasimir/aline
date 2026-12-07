@@ -1,4 +1,8 @@
 {
   "nodeModulesDir": "none",
-  "compilerOptions": { "strict": true }
+  "compilerOptions": { "strict": true },
+  "imports": {
+    "zod": "npm:zod@^3.25",
+    "@modelcontextprotocol/sdk/": "npm:/@modelcontextprotocol/sdk@^1.25/"
+  }
 }

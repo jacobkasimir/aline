@@ -49,7 +49,7 @@ export default defineConfig({
   ],
   test: {
     environment: 'jsdom',
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'shared/**/*.test.ts', 'tests/sql/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'shared/**/*.test.ts', 'tests/sql/**/*.test.ts', 'tests/mcp/**/*.test.ts'],
     setupFiles: ['src/test/setup.ts'],
   },
 });
