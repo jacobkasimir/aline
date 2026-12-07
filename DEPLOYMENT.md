@@ -29,14 +29,29 @@ Commands are run in the repository folder. Placeholders look like `<project-ref>
 
 ## 2. Connect the GitHub repository
 
-1. In the Cloudflare dashboard open **Workers & Pages → Create → Pages → Connect to Git**.
-2. Authorise the *Cloudflare Workers and Pages* GitHub app. Grant it access to **only this
-   repository**.
-3. Select the repository and continue to the build settings (next section).
+Two ways; pick one. **This deployment uses option B** (project `aline`, https://aline-3kg.pages.dev).
 
-Result: every push to `main` deploys production; every other branch and every pull request gets
-its own preview URL (`https://<branch>.<project>.pages.dev`). Preview deployments are not indexed
-by search engines.
+**A – Cloudflare Git integration:** *Workers & Pages → Create → Pages → Connect to Git*, authorise
+the *Cloudflare Workers and Pages* GitHub app for this repository only. Builds then run on
+Cloudflare. (A project created this way cannot later switch to direct upload, and vice versa.)
+
+**B – GitHub Actions + direct upload** ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)):
+the workflow runs typecheck, lint, tests and the build, then uploads `dist/` with Wrangler.
+1. Create the Pages project once (direct upload): `npx wrangler pages project create aline --production-branch main`.
+2. Cloudflare dashboard → *My Profile → API Tokens → Create Token → Custom token*: permission
+   **Account · Cloudflare Pages · Edit**, account resources: only your account. Copy the token.
+3. In the repository folder (with `gh auth login` done):
+   ```bash
+   gh secret set CLOUDFLARE_API_TOKEN          # paste the token when asked
+   gh secret set CLOUDFLARE_ACCOUNT_ID --body <account-id>
+   gh variable set VITE_SUPABASE_URL --body https://<project-ref>.supabase.co
+   gh variable set VITE_SUPABASE_PUBLISHABLE_KEY --body sb_publishable_…
+   gh variable set VITE_VAPID_PUBLIC_KEY --body <vapid-public-key>
+   ```
+
+Result: every push to `main` deploys production; every pull request from this repository gets a
+preview URL (`https://<branch>.<project>.pages.dev`). Preview deployments are not indexed by
+search engines.
 
 ## 3. Deploy the frontend
 
@@ -50,9 +65,10 @@ Build settings in the "Set up builds and deployments" screen:
 | Root directory | *(empty)* |
 | Environment variable `NODE_VERSION` | `22` |
 
-Leave the three `VITE_*` variables empty for a first, guest-only deployment, or add them now if
-you already did steps 4 and 8 (*Settings → Variables and Secrets*, add them for **Production**
-and **Preview**; they are build-time values, so trigger a new deployment after changing them).
+With option A, set the three `VITE_*` build variables in the Pages project (*Settings → Variables
+and Secrets*, for **Production** and **Preview**); with option B they are GitHub repository
+variables (step 2). Leave them empty for a guest-only build. They are build-time values, so
+deploy again after changing them.
 
 Click **Save and Deploy**. After about a minute the app is live at `https://<project>.pages.dev`.
 
