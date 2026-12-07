@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync, zipSync, strToU8 } from 'fflate';
 import { AlineDB, __setDb, db } from '../db';
-import { createFolder, createNote } from './notes';
+import { createFolder, createNote, updateNoteMeta } from './notes';
 import { createTask } from './tasks';
 import { applyMarkdownImport, exportVault, parseMarkdownFile, planImport, BACKUP_PATH } from './vault';
 
@@ -62,5 +62,22 @@ describe('vault import', () => {
 
   it('keeps a file with broken YAML as plain text', () => {
     expect(parseMarkdownFile('a/b.md', '---\n: : [\n---\nText')).toMatchObject({ title: 'b', body: '---\n: : [\n---\nText', meta: {} });
+  });
+});
+
+describe('note colours', () => {
+  it('are exported as `farbe:` and read back (label or key, any case)', async () => {
+    const n = await createNote({ title: 'Bunt' });
+    await updateNoteMeta(n.id, { color: 'green' });
+    const files = unzipSync((await exportVault()).data);
+    expect(strFromU8(files['Notizen/Bunt.md']!)).toContain('farbe: grün');
+    await updateNoteMeta(n.id, { color: undefined });
+    expect('color' in (await db.notes.get(n.id))!).toBe(false);
+    const plan = await planImport([asFile('a.md', '---\nfarbe: Blau\n---\nx'), asFile('b.md', '---\nfarbe: purple\n---\ny'), asFile('c.md', '---\nfarbe: lila-ish\n---\nz')]);
+    if (plan.kind !== 'markdown') throw new Error(plan.kind);
+    await applyMarkdownImport(plan);
+    const byTitle = Object.fromEntries((await db.notes.toArray()).map((x) => [x.title, x]));
+    expect([byTitle.a!.color, byTitle.b!.color, byTitle.c!.color]).toEqual(['blue', 'purple', undefined]);
+    expect(byTitle.a!.properties).not.toHaveProperty('farbe');
   });
 });

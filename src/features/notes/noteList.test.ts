@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysAgo, groupNotes, notePreview, relativeNoteDate } from './noteList';
+import { daysAgo, groupNotes, notePreview, relativeNoteDate, sectionNotes } from './noteList';
 import { renderMarkdown } from './markdownRender';
 
 const now = new Date(2026, 11, 2, 15, 0); // Wed 2 Dec 2026, 15:00 local
@@ -111,5 +111,24 @@ describe('headings, embeds and foldable callouts', () => {
     const boxes = [...d.querySelectorAll('input[type=checkbox]')];
     expect(boxes.map((b) => b.getAttribute('data-task'))).toEqual(['0', null, '1']);
     expect(boxes[1]!.hasAttribute('disabled')).toBe(true);
+  });
+});
+
+describe('sorting notes', () => {
+  const n = (id: string, title: string, color: string | undefined, pinned = false, createdAt = at(2026, 11, 1)) =>
+    ({ id, title, color: color as never, pinned, updatedAt: at(2026, 11, 2), createdAt });
+  const notes = [n('1', 'zebra', 'blue'), n('2', 'Apfel', undefined), n('3', 'apfel 10', 'red'), n('4', 'Apfel 9', 'blue', true), n('5', '', 'red')];
+  it('by title: A–Z, case-insensitive, numbers in order, pinned first', () => {
+    const s = sectionNotes(notes, 'title', now);
+    expect(s.map((x) => x.key)).toEqual(['pinned', 'all']);
+    expect(s[1]!.notes.map((x) => x.id)).toEqual(['2', '3', '5', '1']);
+  });
+  it('by colour: palette order, notes without colour last', () => {
+    const s = sectionNotes(notes, 'color', now);
+    expect(s.map((x) => [x.label, x.notes.map((y) => y.id)])).toEqual([['Angeheftet', ['4']], ['Rot', ['3', '5']], ['Blau', ['1']], ['Ohne Farbe', ['2']]]);
+  });
+  it('by creation date uses createdAt for the sections', () => {
+    const s = sectionNotes([n('a', 'a', undefined, false, at(2026, 11, 2)), n('b', 'b', undefined, false, at(2025, 0, 5))], 'created', now);
+    expect(s.map((x) => x.label)).toEqual(['Heute', '2025']);
   });
 });

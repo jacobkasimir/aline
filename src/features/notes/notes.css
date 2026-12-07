@@ -231,3 +231,43 @@
 
 /* Note header on phones: the path gets its own line instead of being squeezed by the buttons. */
 @media (max-width: 767px) { .note-crumbs { flex-basis: 100% !important; } }
+
+/* ---- Note colours: one tone per key, readable in light and dark mode ---- */
+[data-color='red'] { --nc: #e5484d; }
+[data-color='orange'] { --nc: #f2711c; }
+[data-color='yellow'] { --nc: #e2a336; }
+[data-color='green'] { --nc: #30a46c; }
+[data-color='teal'] { --nc: #12a594; }
+[data-color='blue'] { --nc: #0d74ce; }
+[data-color='purple'] { --nc: #8e4ec6; }
+[data-color='pink'] { --nc: #d6409f; }
+.note-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--nc, transparent); vertical-align: 0; }
+.note-dot[data-color='none'] { box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.note-dot-lg { width: 16px; height: 16px; }
+.group-label .note-dot { margin-right: 6px; }
+
+/* List: a coloured bar at the start of the row and a light tint. */
+.swipe-row[data-color] > .swipe-content { box-shadow: inset 4px 0 0 var(--nc); background: color-mix(in srgb, var(--nc) 8%, var(--surface)); }
+/* Gallery: coloured frame and tint on the preview, dot before the title. */
+.note-card[data-color] .note-card-preview { border-color: color-mix(in srgb, var(--nc) 55%, var(--border)); background: color-mix(in srgb, var(--nc) 12%, var(--surface)); box-shadow: inset 0 4px 0 var(--nc); }
+.note-card-dot { margin-right: 6px; vertical-align: 0; }
+.note-card-tags { display: flex; justify-content: center; flex-wrap: wrap; gap: 2px 6px; font-size: var(--fs-xs); color: var(--text-tertiary); }
+.note-tag { color: var(--accent-text); }
+
+/* Swatch picker */
+.note-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.note-swatch { width: 40px; height: 40px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; cursor: pointer; background: var(--nc, var(--surface-muted)); color: #fff; box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 12%, transparent); }
+.note-swatch[data-color='none'] { color: var(--text-secondary); box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.note-swatch[aria-checked='true'] { outline: 2px solid var(--text); outline-offset: 2px; }
+.note-swatch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Filter chips under the search field */
+.note-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.note-filter-color { gap: 6px; }
+.note-filter-color .note-dot { width: 14px; height: 14px; }
+.note-filters-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+@media (max-width: 767px) {
+  .note-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .note-filters::-webkit-scrollbar { display: none; }
+  .note-filters > * { flex: none; }
+}

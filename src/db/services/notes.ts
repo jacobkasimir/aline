@@ -257,10 +257,14 @@ export async function saveNote(id: string, baseRev: number, patch: Partial<NoteE
 }
 
 /** Metadata changes (pin, favorite, folder…) that don't conflict with content edits. */
-export async function updateNoteMeta(id: string, patch: Partial<Pick<Note, 'tags' | 'folderId' | 'pinned' | 'favorite' | 'archived'>>): Promise<void> {
+export async function updateNoteMeta(id: string, patch: Partial<Pick<Note, 'tags' | 'folderId' | 'pinned' | 'favorite' | 'archived' | 'color'>>): Promise<void> {
   await db.transaction('rw', db.notes, async () => {
     const n = await db.notes.get(id);
-    if (n) await db.notes.put({ ...n, ...patch });
+    if (!n) return;
+    const next = { ...n, ...patch };
+    // `color: undefined` removes the colour instead of storing an empty value.
+    if ('color' in patch && !patch.color) delete next.color;
+    await db.notes.put(next);
   });
 }
 

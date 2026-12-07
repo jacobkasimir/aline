@@ -23,6 +23,8 @@ import { LinksPanel } from '../shared/LinksPanel';
 import { RemindersInline } from '../shared/RemindersInline';
 import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor';
 import { UnlinkedMentions } from './UnlinkedMentions';
+import { NoteColorDot, noteColorMenu } from './NoteColor';
+import { noteColorLabel } from '../../domain/noteColors';
 import { MarkdownView, useLinkTargets } from './MarkdownView';
 import { PropertiesEditor } from './PropertiesEditor';
 import { SHARE_MESSAGES, shareNote } from './share';
@@ -240,6 +242,7 @@ function Editor({ initial }: { initial: Note }) {
             ...headings.map((h) => ({ label: `${'\u2003'.repeat(Math.max(0, h.level - Math.min(...headings.map((x) => x.level))))}${h.text}`, onSelect: () => goToHeading(h) })),
           ]} />
         )}
+        <Menu label="Farbe" trigger={<><NoteColorDot color={meta.color} className="note-dot-lg" /><span className="sr-only">Farbe: {noteColorLabel(meta.color)}</span></>} items={noteColorMenu(meta)} />
         <button type="button" className="icon-btn" aria-pressed={meta.pinned} aria-label={meta.pinned ? 'Nicht mehr anheften' : 'Anheften'} onClick={() => updateNoteMeta(meta.id, { pinned: !meta.pinned })}><Pin size={17} fill={meta.pinned ? 'currentColor' : 'none'} /></button>
         <button type="button" className="icon-btn" aria-label="Teilen" title="Teilen" onClick={() => void share()}><Share size={17} /></button>
         <button type="button" className="icon-btn" aria-pressed={meta.favorite} aria-label={meta.favorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten'} onClick={() => updateNoteMeta(meta.id, { favorite: !meta.favorite })}><Star size={17} fill={meta.favorite ? 'currentColor' : 'none'} /></button>

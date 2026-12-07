@@ -15,7 +15,7 @@ interface Action {
   tone?: 'danger' | 'accent';
 }
 
-export function SwipeRow({ start, end, children, className = '' }: { start?: Action; end?: Action; children: ReactNode; className?: string }) {
+export function SwipeRow({ start, end, children, className = '', color }: { start?: Action; end?: Action; children: ReactNode; className?: string; color?: string }) {
   const content = useRef<HTMLDivElement>(null);
   const row = useRef<HTMLLIElement>(null);
   const g = useRef<{ id: number; x: number; y: number; dx: number; state: 'pending' | 'swipe' | 'scroll' } | null>(null);
@@ -75,7 +75,7 @@ export function SwipeRow({ start, end, children, className = '' }: { start?: Act
   };
 
   return (
-    <li ref={row} className={`swipe-row ${className}`}>
+    <li ref={row} className={`swipe-row ${className}`} data-color={color}>
       {start && <div className="swipe-bg swipe-bg-start" data-tone={start.tone ?? 'accent'} aria-hidden>{start.icon}<span>{start.label}</span></div>}
       {end && <div className="swipe-bg swipe-bg-end" data-tone={end.tone ?? 'danger'} aria-hidden><span>{end.label}</span>{end.icon}</div>}
       <div
