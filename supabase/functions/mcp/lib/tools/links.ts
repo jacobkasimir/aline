@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { createOp, deleteOp } from '../ops.ts';
-import { newLink, type ItemRef } from '../records.ts';
+import { newLink } from '../records.ts';
 import { ToolError } from '../store.ts';
 import { need, opId } from './common.ts';
 import { defineTool } from './types.ts';
@@ -16,8 +16,8 @@ export const linkTools = [
       'Links two existing items (note, task or habit) so the app shows them as related. Both must exist. Linking an already linked pair is not an error. Returns the link id (for unlink_items).',
     input: { from: ref, to: ref },
     async run(a, store) {
-      const from: ItemRef = a.from;
-      const to: ItemRef = a.to;
+      const from = a.from;
+      const to = a.to;
       if (from.type === to.type && from.id === to.id) throw new ToolError('can not link an item with itself');
       await need(store, TABLES[from.type], from.id, from.type);
       await need(store, TABLES[to.type], to.id, to.type);
