@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ToolError } from '../../supabase/functions/mcp/lib/store.ts';
+import { updateOp } from '../../supabase/functions/mcp/lib/ops.ts';
 import { linkTools } from '../../supabase/functions/mcp/lib/tools/links.ts';
 import { noteTools } from '../../supabase/functions/mcp/lib/tools/notes.ts';
 import { taskTools } from '../../supabase/functions/mcp/lib/tools/tasks.ts';
@@ -184,5 +185,52 @@ describe('links', () => {
     await env.call('link_items', { from: { type: 'note', id: n.id }, to: { type: 'task', id: t.id } });
     const r = (await env.call('get_note', { id: n.id })) as { links: unknown[] };
     expect(r.links).toEqual([{ direction: 'outgoing', type: 'task', id: t.id, title: 'Unterlagen schicken' }]);
+  });
+});
+
+describe('blank names', () => {
+  it('whitespace-only titles and names fail with a ToolError', async () => {
+    await expect(env.call('create_task', { title: '   ' })).rejects.toThrow(new ToolError('title must not be empty'));
+    await expect(env.call('create_project', { name: ' ' })).rejects.toThrow(new ToolError('name must not be empty'));
+    await expect(env.call('create_note_folder', { name: '\t' })).rejects.toThrow(new ToolError('name must not be empty'));
+    await task('t1');
+    await expect(env.call('update_task', { id: 't1', title: '  ' })).rejects.toThrow(new ToolError('title must not be empty'));
+    const { id } = (await env.call('create_project', { name: 'P' })) as { id: string };
+    await expect(env.call('update_project', { id, name: ' ' })).rejects.toThrow(new ToolError('name must not be empty'));
+    expect(await env.store.list('tasks')).toHaveLength(1);
+  });
+});
+
+describe('conflicts', () => {
+  it('update_task reports a conflict with an app edit made in between', async () => {
+    await task('t1', { title: 'Alt' });
+    const push = env.store.push.bind(env.store);
+    env.store.push = async (ops) => {
+      const before = (await env.store.get('tasks', 't1'))!;
+      await env.appPush([updateOp('tasks', before, { title: 'App', updatedAt: 50 }, 'app-edit-0001', 50)!]);
+      return push(ops);
+    };
+    const res = (await env.call('update_task', { id: 't1', title: 'Claude' })) as Record<string, unknown>;
+    expect(res).toMatchObject({ id: 't1', changed: true, conflict: true });
+    expect(String(res.hint)).toContain('Konflikte');
+    expect((await env.row('tasks', 't1'))!.data.title).toBe('App');
+  });
+
+  it('a clean update has no conflict flag', async () => {
+    await task('t1');
+    expect(await env.call('update_task', { id: 't1', title: 'Neu' })).toEqual({ id: 't1', changed: true });
+  });
+});
+
+describe('delete order', () => {
+  it('delete_task sends the task delete last', async () => {
+    await task('t1');
+    await env.seed('notes', 'n1', { title: 'N', folderId: null, tags: [], pinned: false, favorite: false, archived: false, body: '', properties: {} });
+    await env.seed('links', 'l1', { from: { type: 'note', id: 'n1' }, to: { type: 'task', id: 't1' }, fromKey: 'note:n1', toKey: 'task:t1', createdAt: 1 });
+    const sent: string[] = [];
+    const push = env.store.push.bind(env.store);
+    env.store.push = async (ops) => (sent.push(...ops.map((o) => `${o.table}:${o.kind}`)), push(ops));
+    await env.call('delete_task', { id: 't1' });
+    expect(sent).toEqual(['links:delete', 'tasks:delete']);
   });
 });

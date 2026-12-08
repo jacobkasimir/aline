@@ -4,7 +4,7 @@ import { createOp, deleteOp, updateOp, type Entity } from '../ops.ts';
 import { newNote, newNoteFolder } from '../records.ts';
 import { ToolError, type Store } from '../store.ts';
 import { matches, norm, snippet } from '../text.ts';
-import { linksOf, need, opId, str, strings } from './common.ts';
+import { linksOf, need, opId, pushChange, required, str, strings } from './common.ts';
 import { defineTool, SEARCH_FIRST } from './types.ts';
 
 const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
@@ -162,8 +162,7 @@ export const noteTools = [
       if (!updateOp('notes', cur, patch, 'probe', 0)) return { id: a.id, changed: false };
       const now = store.now();
       const op = updateOp('notes', cur, { ...patch, updatedAt: now }, opId(store), now)!;
-      await store.push([op]);
-      return { id: a.id, changed: true };
+      return { id: a.id, ...(await pushChange(store, [op])) };
     },
   }),
 
@@ -178,10 +177,11 @@ export const noteTools = [
       const key = `note:${id}`;
       const now = store.now();
       const [links, reminders] = await Promise.all([store.list('links'), store.list('reminders')]);
+      // The note itself is deleted last: if a chunk is rejected, it stays visible and the delete can be retried.
       const ops = [
-        deleteOp('notes', cur, opId(store), now),
         ...links.filter((l) => l.data.fromKey === key || l.data.toKey === key).map((l) => deleteOp('links', l, opId(store), now)),
         ...reminders.filter((r) => r.data.sourceType === 'note' && r.data.sourceId === id).map((r) => deleteOp('reminders', r, opId(store), now)),
+        deleteOp('notes', cur, opId(store), now),
       ];
       await store.push(ops);
       return { id, deleted: true, removedLinks: ops.filter((o) => o.table === 'links').length };
@@ -194,10 +194,11 @@ export const noteTools = [
     description: 'Creates a folder for notes, at the top level or inside parentId. Check get_overview first and reuse an existing folder instead of creating a duplicate.',
     input: { name: z.string().min(1), parentId: z.string().optional() },
     async run(a, store) {
+      const name = required(a.name, 'name');
       if (a.parentId) await need(store, 'noteFolders', a.parentId, 'note folder');
       const now = store.now();
       const id = store.newId();
-      await store.push([createOp('noteFolders', id, newNoteFolder(a.name, a.parentId ?? null, { id, now }), opId(store), now)]);
+      await store.push([createOp('noteFolders', id, newNoteFolder(name, a.parentId ?? null, { id, now }), opId(store), now)]);
       return { id };
     },
   }),

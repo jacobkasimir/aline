@@ -86,9 +86,11 @@ export function createStore(io: StoreIo, newId: () => string = () => crypto.rand
       const results: OpResult[] = [];
       for (let i = 0; i < ops.length; i += MAX_PUSH_OPS) {
         const chunk = ops.slice(i, i + MAX_PUSH_OPS);
-        results.push(...(await withDevice((d) => io.syncPush(d, chunk))));
+        const got = await withDevice((d) => io.syncPush(d, chunk));
+        // Stop at the first rejection, before later chunks are sent.
+        got.forEach(check);
+        results.push(...got);
       }
-      results.forEach(check);
       return results;
     },
     async createTransaction(op) {

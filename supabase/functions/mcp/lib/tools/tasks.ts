@@ -4,7 +4,7 @@ import { createOp, deleteOp, updateOp } from '../ops.ts';
 import { newProject, newTask } from '../records.ts';
 import { ToolError } from '../store.ts';
 import { matches } from '../text.ts';
-import { linksOf, need, opId, str } from './common.ts';
+import { linksOf, need, opId, pushChange, required, str } from './common.ts';
 import { defineTool } from './types.ts';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD');
@@ -81,12 +81,13 @@ export const taskTools = [
       checklist: z.array(z.string().min(1)).optional(),
     },
     async run(a, store) {
+      const title = required(a.title, 'title');
       if (a.projectId) await need(store, 'projects', a.projectId, 'project');
       if (a.dueTime && !a.dueDate) throw new ToolError('dueTime needs a dueDate');
       const now = store.now();
       const id = store.newId();
       const record = newTask(
-        { ...a, checklist: a.checklist?.map((text) => ({ id: store.newId(), text, done: false })) },
+        { ...a, title, checklist: a.checklist?.map((text) => ({ id: store.newId(), text, done: false })) },
         { id, now },
       );
       await store.push([createOp('tasks', id, record, opId(store), now)]);
@@ -111,10 +112,11 @@ export const taskTools = [
       status: z.enum(['open', 'done']).optional(),
     },
     async run(a, store) {
+      const title = a.title === undefined ? undefined : required(a.title, 'title');
       const cur = await need(store, 'tasks', a.id, 'task');
       if (a.projectId) await need(store, 'projects', a.projectId, 'project');
       const patch: FieldMap = {};
-      if (a.title !== undefined) patch.title = a.title.trim().slice(0, 500) || str(cur.data.title);
+      if (title !== undefined) patch.title = title.slice(0, 500);
       if (a.description !== undefined) patch.description = a.description;
       if (a.priority !== undefined) patch.priority = a.priority;
       if (a.projectId !== undefined) patch.projectId = a.projectId;
@@ -138,8 +140,7 @@ export const taskTools = [
       if (cur.data.seriesId && (a.title !== undefined || a.description !== undefined || a.priority !== undefined || a.dueDate !== undefined)) patch.detached = true;
       if (!updateOp('tasks', cur, patch, 'probe', 0)) return { id: a.id, changed: false };
       const op = updateOp('tasks', cur, { ...patch, updatedAt: now }, opId(store), now)!;
-      await store.push([op]);
-      return { id: a.id, changed: true };
+      return { id: a.id, ...(await pushChange(store, [op])) };
     },
   }),
 
@@ -155,8 +156,8 @@ export const taskTools = [
       const key = `task:${id}`;
       const now = store.now();
       const [links, reminders] = await Promise.all([store.list('links'), store.list('reminders')]);
+      // The task itself is deleted last: if a chunk is rejected, it stays visible and the delete can be retried.
       const ops = [
-        deleteOp('tasks', cur, opId(store), now),
         ...links.filter((l) => l.data.fromKey === key || l.data.toKey === key).map((l) => deleteOp('links', l, opId(store), now)),
         ...reminders.filter((r) => r.data.sourceType === 'task' && r.data.sourceId === id).map((r) => deleteOp('reminders', r, opId(store), now)),
       ];
@@ -168,6 +169,7 @@ export const taskTools = [
           ops.push(updateOp('taskSeries', series, { exceptions: [...exceptions, occurrence], updatedAt: now }, opId(store), now)!);
         }
       }
+      ops.push(deleteOp('tasks', cur, opId(store), now));
       await store.push(ops);
       return { id, deleted: true, removedLinks: ops.filter((o) => o.table === 'links').length };
     },
@@ -178,7 +180,8 @@ export const taskTools = [
     title: 'Create project',
     description: 'Creates a task project. Check get_overview first and reuse an existing project instead of creating a duplicate. Returns the id.',
     input: { name: z.string().min(1) },
-    async run({ name }, store) {
+    async run(a, store) {
+      const name = required(a.name, 'name');
       const now = store.now();
       const id = store.newId();
       await store.push([createOp('projects', id, newProject(name, { id, now }), opId(store), now)]);
@@ -192,14 +195,14 @@ export const taskTools = [
     description: 'Renames a project or archives/unarchives it. Archived projects disappear from get_overview; their tasks stay.',
     input: { id: z.string(), name: z.string().min(1).optional(), archived: z.boolean().optional() },
     async run(a, store) {
+      const name = a.name === undefined ? undefined : required(a.name, 'name');
       const cur = await need(store, 'projects', a.id, 'project');
       const patch: FieldMap = {};
-      if (a.name !== undefined) patch.name = a.name.trim() || str(cur.data.name);
+      if (name !== undefined) patch.name = name;
       if (a.archived !== undefined) patch.archived = a.archived;
       if (!updateOp('projects', cur, patch, 'probe', 0)) return { id: a.id, changed: false };
       const now = store.now();
-      await store.push([updateOp('projects', cur, { ...patch, updatedAt: now }, opId(store), now)!]);
-      return { id: a.id, changed: true };
+      return { id: a.id, ...(await pushChange(store, [updateOp('projects', cur, { ...patch, updatedAt: now }, opId(store), now)!])) };
     },
   }),
 ];

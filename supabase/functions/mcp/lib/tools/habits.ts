@@ -3,7 +3,7 @@ import type { FieldMap } from '../../../../../shared/sync/protocol.ts';
 import { createOp, deleteOp, updateOp, type Entity } from '../ops.ts';
 import { habitLogId, newHabit, type HabitToolInput } from '../records.ts';
 import { ToolError } from '../store.ts';
-import { need, opId, str } from './common.ts';
+import { need, opId, pushChange, required, str } from './common.ts';
 import { defineTool } from './types.ts';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD');
@@ -119,7 +119,11 @@ export const habitTools = [
         return { id, created: true };
       }
       const patch: FieldMap = {};
-      if (a.completed !== undefined) patch.completed = a.completed;
+      if (a.completed !== undefined) {
+        patch.completed = a.completed;
+        // As setBinary in the app: completing clears any outcome override, un-completing clears only "done".
+        if (cur.data.outcome !== undefined && (a.completed || cur.data.outcome === 'done')) patch.outcome = undefined;
+      }
       if (a.note !== undefined) patch.note = a.note || undefined;
       // Policy "map" merges per key on the server, comparing patch and base key by key. Send the merged map: keys
       // that do not change are equal to the base and skipped. (A partial map would delete the other keys, because
@@ -127,8 +131,7 @@ export const habitTools = [
       if (Object.keys(values).length > 0) patch.values = { ...valuesOf(cur), ...values };
       if (!updateOp('habitLogs', cur, patch, 'probe', 0)) return { id, created: false, changed: false };
       const op = updateOp('habitLogs', cur, { ...patch, updatedAt: now }, opId(store), now)!;
-      await store.push([op]);
-      return { id, created: false, changed: true };
+      return { id, created: false, ...(await pushChange(store, [op])) };
     },
   }),
 
@@ -151,8 +154,7 @@ export const habitTools = [
       startDate: date,
     },
     async run(a, store) {
-      const name = a.name.trim();
-      if (!name) throw new ToolError('name must not be empty');
+      const name = required(a.name, 'name');
       const unit = a.unit?.trim();
       if (a.kind === 'number' && !unit) throw new ToolError('kind "number" needs a unit');
       if (a.kind === 'check' && (unit || a.target !== undefined)) throw new ToolError('unit and target are only for kind "number"');
@@ -184,17 +186,13 @@ export const habitTools = [
       const cur = await need(store, 'habits', a.id, 'habit');
       if (a.groupId) await need(store, 'habitGroups', a.groupId, 'habit group');
       const patch: FieldMap = {};
-      if (a.name !== undefined) {
-        if (!a.name.trim()) throw new ToolError('name must not be empty');
-        patch.name = a.name.trim();
-      }
+      if (a.name !== undefined) patch.name = required(a.name, 'name');
       if (a.description !== undefined) patch.description = a.description;
       if (a.groupId !== undefined) patch.groupId = a.groupId;
       if (a.archived !== undefined) patch.archived = a.archived;
       if (!updateOp('habits', cur, patch, 'probe', 0)) return { id: a.id, changed: false };
       const now = store.now();
-      await store.push([updateOp('habits', cur, { ...patch, updatedAt: now }, opId(store), now)!]);
-      return { id: a.id, changed: true };
+      return { id: a.id, ...(await pushChange(store, [updateOp('habits', cur, { ...patch, updatedAt: now }, opId(store), now)!])) };
     },
   }),
 
@@ -209,11 +207,12 @@ export const habitTools = [
       const key = `habit:${id}`;
       const now = store.now();
       const [logs, links, reminders] = await Promise.all([store.list('habitLogs'), store.list('links'), store.list('reminders')]);
+      // The habit itself is deleted last: if a chunk is rejected, it stays visible and the delete can be retried.
       const ops = [
-        deleteOp('habits', cur, opId(store), now),
         ...logs.filter((l) => l.data.habitId === id).map((l) => deleteOp('habitLogs', l, opId(store), now)),
         ...links.filter((l) => l.data.fromKey === key || l.data.toKey === key).map((l) => deleteOp('links', l, opId(store), now)),
         ...reminders.filter((r) => r.data.sourceType === 'habit' && r.data.sourceId === id).map((r) => deleteOp('reminders', r, opId(store), now)),
+        deleteOp('habits', cur, opId(store), now),
       ];
       await store.push(ops);
       return { id, deleted: true, removedLogs: ops.filter((o) => o.table === 'habitLogs').length, removedLinks: ops.filter((o) => o.table === 'links').length };

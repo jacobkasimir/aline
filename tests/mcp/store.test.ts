@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createOp } from '../../supabase/functions/mcp/lib/ops.ts';
-import { ToolError, type Store } from '../../supabase/functions/mcp/lib/store.ts';
+import { createStore, ToolError, type Store, type StoreIo } from '../../supabase/functions/mcp/lib/store.ts';
+import type { OpResult } from '../../shared/sync/protocol.ts';
 import { addUser, asUser, createDb, type Db } from '../sql/db';
 import { pgliteStore } from './pgliteStore';
 
@@ -82,5 +83,26 @@ describe('store', () => {
     const res = await store.push([task('b')]);
     expect(res[0]!.status).toBe('applied');
     expect((await devices()).rows).toHaveLength(1);
+  });
+});
+
+describe('store push chunks', () => {
+  it('a rejected op in chunk 1 stops chunk 2', async () => {
+    const chunks: number[] = [];
+    const io: StoreIo = {
+      readPage: async () => [],
+      readOne: async () => null,
+      findDevice: async () => 'dev',
+      insertDevice: async () => true,
+      syncPush: async (_d, ops) => {
+        chunks.push(ops.length);
+        return ops.map((o, i) => ({ opId: o.opId, status: chunks.length === 1 && i === 5 ? 'rejected' : 'applied', reason: 'invalid' }) as OpResult);
+      },
+      createTransaction: async () => { throw new Error('unused'); },
+    };
+    const s = createStore(io);
+    const ops = Array.from({ length: 250 }, (_, i) => task(`t${i}`));
+    await expect(s.push(ops)).rejects.toThrow(new ToolError('sync rejected: invalid'));
+    expect(chunks).toEqual([200]);
   });
 });

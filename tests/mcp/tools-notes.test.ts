@@ -264,3 +264,16 @@ describe('create_note_folder', () => {
   });
 });
 
+
+describe('delete_note order', () => {
+  it('sends the note delete last', async () => {
+    await note('n1');
+    await note('n2');
+    await env.seed('links', 'l1', { from: { type: 'note', id: 'n2' }, to: { type: 'note', id: 'n1' }, fromKey: 'note:n2', toKey: 'note:n1', createdAt: 1 });
+    const sent: string[] = [];
+    const push = env.store.push.bind(env.store);
+    env.store.push = async (ops) => (sent.push(...ops.map((o) => `${o.table}:${o.kind}`)), push(ops));
+    await env.call('delete_note', { id: 'n1' });
+    expect(sent).toEqual(['links:delete', 'notes:delete']);
+  });
+});

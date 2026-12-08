@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { createOp } from '../../supabase/functions/mcp/lib/ops.ts';
 import { habitLogId } from '../../supabase/functions/mcp/lib/records.ts';
 import { ToolError } from '../../supabase/functions/mcp/lib/store.ts';
 import { habitTools } from '../../supabase/functions/mcp/lib/tools/habits.ts';
@@ -91,5 +92,55 @@ describe('update_habit / delete_habit', () => {
     expect(await env.store.get('habitLogs', 'h1|day|2026-12-01')).toBeNull();
     expect(await env.store.get('links', 'l1')).toBeNull();
     expect(await env.store.get('habitLogs', 'h2|day|2026-12-01')).not.toBeNull();
+  });
+});
+
+describe('blank names, outcomes, delete order', () => {
+  it('blank names fail with a ToolError', async () => {
+    await habit('h1');
+    await expect(env.call('update_habit', { id: 'h1', name: '  ' })).rejects.toThrow(new ToolError('name must not be empty'));
+  });
+
+  it('log_habit completed:true clears an outcome override like the app', async () => {
+    await habit('h1');
+    const id = habitLogId('h1', 'day', '2026-12-07');
+    await env.seed('habitLogs', id, { habitId: 'h1', kind: 'day', date: '2026-12-07', outcome: 'failed', values: {} });
+    await env.call('log_habit', { habitId: 'h1', date: '2026-12-07', completed: true });
+    const log = (await env.store.get('habitLogs', id))!.data;
+    expect(log.completed).toBe(true);
+    expect(log.outcome).toBeUndefined();
+    const list = (await env.call('list_habits', { date: '2026-12-07' })) as { id: string; completed: boolean }[];
+    expect(list.find((h) => h.id === 'h1')!.completed).toBe(true);
+  });
+
+  it('log_habit completed:false keeps a skipped outcome, clears done', async () => {
+    await habit('h1');
+    const a = habitLogId('h1', 'day', '2026-12-07');
+    const b = habitLogId('h1', 'day', '2026-12-08');
+    await env.seed('habitLogs', a, { habitId: 'h1', kind: 'day', date: '2026-12-07', outcome: 'skipped', completed: true, values: {} });
+    await env.seed('habitLogs', b, { habitId: 'h1', kind: 'day', date: '2026-12-08', outcome: 'done', values: {} });
+    await env.call('log_habit', { habitId: 'h1', date: '2026-12-07', completed: false });
+    await env.call('log_habit', { habitId: 'h1', date: '2026-12-08', completed: false });
+    expect((await env.store.get('habitLogs', a))!.data.outcome).toBe('skipped');
+    expect((await env.store.get('habitLogs', b))!.data.outcome).toBeUndefined();
+  });
+
+  it('delete_habit with more than 200 logs sends the habit delete last', async () => {
+    await habit('h1');
+    const logOp = (i: number) => {
+      const id = `h1|day|x${String(i).padStart(4, '0')}`;
+      return createOp('habitLogs', id, { id, habitId: 'h1', kind: 'day', date: '2026-01-01', completed: true, values: {}, createdAt: 1, updatedAt: 1 }, `app-log-${String(i).padStart(4, '0')}`, 1);
+    };
+    await env.appPush(Array.from({ length: 120 }, (_, i) => logOp(i)));
+    await env.appPush(Array.from({ length: 120 }, (_, i) => logOp(i + 120)));
+    const sent: string[] = [];
+    const push = env.store.push.bind(env.store);
+    env.store.push = async (ops) => (sent.push(...ops.map((o) => o.table)), push(ops));
+    const res = (await env.call('delete_habit', { id: 'h1' })) as { removedLogs: number };
+    expect(res.removedLogs).toBe(240);
+    expect(sent).toHaveLength(241);
+    expect(sent.at(-1)).toBe('habits');
+    expect(sent.indexOf('habits')).toBe(240);
+    expect(await env.store.get('habits', 'h1')).toBeNull();
   });
 });
