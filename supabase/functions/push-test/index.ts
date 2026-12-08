@@ -2,6 +2,7 @@
 // Uses the caller's JWT, so Row Level Security limits it to their own subscriptions.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { bearer, env, json, preflight } from '../_shared/http.ts';
+import { isOAuthClientToken } from '../_shared/oauth.ts';
 import { sendPush, type Subscription } from '../_shared/webpush.ts';
 
 Deno.serve(async (req) => {
@@ -17,6 +18,7 @@ Deno.serve(async (req) => {
   });
   const { data: user, error: userError } = await client.auth.getUser(token);
   if (userError || !user.user) return json(req, { error: 'unauthenticated' }, 401);
+  if (isOAuthClientToken(token)) return json(req, { error: 'oauth-client-forbidden' }, 403);
 
   const body = (await req.json().catch(() => ({}))) as { endpoint?: unknown };
   let q = client.from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('enabled', true);

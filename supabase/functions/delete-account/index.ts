@@ -3,6 +3,7 @@
 // The app offers an export first; local data on the device is left alone.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { bearer, env, json, preflight } from '../_shared/http.ts';
+import { isOAuthClientToken } from '../_shared/oauth.ts';
 
 Deno.serve(async (req) => {
   const pre = preflight(req);
@@ -17,6 +18,8 @@ Deno.serve(async (req) => {
   const admin = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } });
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data.user) return json(req, { error: 'unauthenticated' }, 401);
+  // Connected apps (OAuth tokens, e.g. Claude) must never delete the account.
+  if (isOAuthClientToken(token)) return json(req, { error: 'oauth-client-forbidden' }, 403);
 
   const { error: delError } = await admin.auth.admin.deleteUser(data.user.id);
   if (delError) {
