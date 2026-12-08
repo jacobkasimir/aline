@@ -144,7 +144,7 @@ Master: `design/icon/aline-icon.svg` — the user's design (an abstract „A“ 
 
 ## Manual verification still required
 
-- A real Supabase project and Cloudflare Pages deployment (DEPLOYMENT.md, section 10): sign-up e-mails, Realtime, cron-driven Web Push to real devices. Tested here: the SQL in PGlite (incl. RLS and two simulated devices) and the UI in a local production build without a backend.
+- A real Supabase project and Cloudflare Pages deployment (DEPLOYMENT.md, section 11): sign-up e-mails, Realtime, cron-driven Web Push to real devices. Tested here: the SQL in PGlite (incl. RLS and two simulated devices) and the UI in a local production build without a backend.
 - The new icon on real home screens / docks and in the PWA install dialog.
 
 - Installation and offline cold start on a real Android device (Chrome) and on iOS/iPadOS (Safari → Share → Add to Home Screen; in the German UI „Zum Home-Bildschirm“).
