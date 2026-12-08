@@ -8,13 +8,22 @@ import { useToast } from '../../ui/Toast';
 
 const fmtDate = (locale: string, t: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(t));
 
-/** Delete button for a device row, or a hint for devices created by a connected app. */
-export function DeviceRemoveControl({ name, oauthClientId, onRemove }: { name: string; oauthClientId: string | null; onRemove: () => void }) {
-  if (oauthClientId) return <span className="xs muted">Verwaltet unter Verbundene Apps</span>;
+/**
+ * Delete button for a device row. A device created by a connected app shows a hint instead while the app still has
+ * access (or while the grants are unknown); once the grant is gone, a leftover device can be removed like any other.
+ */
+export function DeviceRemoveControl({ name, oauthClientId, grantClientIds, onRemove }: {
+  name: string;
+  oauthClientId: string | null;
+  /** Client ids of the current grants; null while not loaded. */
+  grantClientIds: ReadonlySet<string> | null;
+  onRemove: () => void;
+}) {
+  if (oauthClientId && (!grantClientIds || grantClientIds.has(oauthClientId))) return <span className="xs muted">Verwaltet unter Verbundene Apps</span>;
   return <button className="icon-btn" aria-label={`${name} entfernen`} onClick={onRemove}><Trash2 size={16} /></button>;
 }
 
-export default function ConnectedApps({ onChanged }: { onChanged: () => void }) {
+export default function ConnectedApps({ onChanged, onGrants }: { onChanged: () => void; /** Current grant client ids, null when unknown. */ onGrants?: (ids: ReadonlySet<string> | null) => void }) {
   const s = useSettings();
   const toast = useToast();
   const confirm = useConfirm();
@@ -22,14 +31,15 @@ export default function ConnectedApps({ onChanged }: { onChanged: () => void }) 
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    listConnectedApps().then((a) => { setApps(a); setErr(null); }).catch(() => setErr('Verbundene Apps konnten nicht geladen werden.'));
+    listConnectedApps().then((a) => { setApps(a); setErr(null); }).catch(() => { setApps(null); setErr('Verbundene Apps konnten nicht geladen werden.'); });
   }, []);
   useEffect(load, [load]);
+  useEffect(() => onGrants?.(apps ? new Set(apps.map((a) => a.clientId)) : null), [apps, onGrants]);
 
   async function disconnect(a: ConnectedApp) {
     const ok = await confirm({
       title: `Zugriff für „${a.name}“ entziehen?`,
-      body: 'Die App kann danach nicht mehr auf deine Daten zugreifen. Ihr Gerät wird aus der Geräteliste entfernt. Du kannst sie jederzeit erneut verbinden.',
+      body: 'Die App erhält keine neuen Zugangsschlüssel mehr; spätestens wenn ihr aktueller abläuft (etwa nach einer Stunde), endet der Zugriff. Ihr Gerät wird aus der Geräteliste entfernt — taucht es in dieser Zeit wieder auf, kannst du es dort entfernen. Du kannst die App jederzeit erneut verbinden.',
       confirmLabel: 'Zugriff entziehen',
       danger: true,
     });

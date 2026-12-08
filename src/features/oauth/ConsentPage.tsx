@@ -61,6 +61,7 @@ export default function ConsentPage() {
       <section className="card stack">
         <h1 style={{ fontSize: 22 }}>Zugriff erlauben?</h1>
         <p><strong>{details.clientName}</strong> möchte auf dein Aline-Konto ({auth.user.email}) zugreifen.</p>
+        <p className="small muted">Weiterleitung an: <strong className="mono">{details.redirectHost}</strong></p>
         <p>{PERMISSIONS}</p>
         <p className="small muted">Du kannst den Zugriff jederzeit in den Konto-Einstellungen wieder entziehen.</p>
         {error && <Callout kind="error">{error}</Callout>}

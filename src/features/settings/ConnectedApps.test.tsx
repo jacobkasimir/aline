@@ -66,15 +66,45 @@ describe('ConnectedApps', () => {
 });
 
 describe('DeviceRemoveControl', () => {
-  it('claude device has no delete button', () => {
-    render(<DeviceRemoveControl name="Claude" oauthClientId="c1" onRemove={() => {}} />);
+  it('claude device with an active grant has no delete button', () => {
+    render(<DeviceRemoveControl name="Claude" oauthClientId="c1" grantClientIds={new Set(['c1'])} onRemove={() => {}} />);
     expect(screen.getByText('Verwaltet unter Verbundene Apps')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
   });
+  it('claude device keeps the hint while grants are unknown', () => {
+    render(<DeviceRemoveControl name="Claude" oauthClientId="c1" grantClientIds={null} onRemove={() => {}} />);
+    expect(screen.getByText('Verwaltet unter Verbundene Apps')).toBeTruthy();
+  });
+  it('claude device without a grant can be removed', () => {
+    const onRemove = vi.fn();
+    render(<DeviceRemoveControl name="Claude" oauthClientId="c1" grantClientIds={new Set(['other'])} onRemove={onRemove} />);
+    expect(screen.queryByText('Verwaltet unter Verbundene Apps')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Claude entfernen' }));
+    expect(onRemove).toHaveBeenCalled();
+  });
   it('normal device has delete button', () => {
     const onRemove = vi.fn();
-    render(<DeviceRemoveControl name="Laptop" oauthClientId={null} onRemove={onRemove} />);
+    render(<DeviceRemoveControl name="Laptop" oauthClientId={null} grantClientIds={null} onRemove={onRemove} />);
     fireEvent.click(screen.getByRole('button', { name: 'Laptop entfernen' }));
     expect(onRemove).toHaveBeenCalled();
+  });
+});
+
+describe('ConnectedApps grant ids', () => {
+  it('reports the client ids of the grants, and their removal after disconnecting', async () => {
+    confirm.mockResolvedValue(true);
+    oauth.disconnectApp.mockResolvedValue(undefined);
+    const onGrants = vi.fn();
+    render(<ConnectedApps onChanged={() => {}} onGrants={onGrants} />);
+    await waitFor(() => expect(onGrants).toHaveBeenLastCalledWith(new Set(['c1'])));
+    fireEvent.click(await screen.findByRole('button', { name: /Zugriff entziehen/ }));
+    await waitFor(() => expect(onGrants).toHaveBeenLastCalledWith(new Set()));
+  });
+  it('reports null when the grants can not be loaded', async () => {
+    oauth.listConnectedApps.mockRejectedValue(new Error('x'));
+    const onGrants = vi.fn();
+    render(<ConnectedApps onChanged={() => {}} onGrants={onGrants} />);
+    expect(await screen.findByText('Verbundene Apps konnten nicht geladen werden.')).toBeTruthy();
+    expect(onGrants).toHaveBeenLastCalledWith(null);
   });
 });

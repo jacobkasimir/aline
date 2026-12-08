@@ -21,7 +21,7 @@ beforeEach(() => {
   Object.values(oauth).forEach((f) => f.mockReset());
   assign.mockReset();
   setLocation('?authorization_id=abc');
-  oauth.getConsent.mockResolvedValue({ kind: 'consent', clientName: 'Claude', clientUri: 'https://claude.ai', clientId: 'c1' });
+  oauth.getConsent.mockResolvedValue({ kind: 'consent', clientName: 'Claude', clientUri: 'https://claude.ai', clientId: 'c1', redirectHost: 'claude.ai' });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -37,6 +37,12 @@ describe('ConsentPage', () => {
     expect(await screen.findByText(/Claude/)).toBeTruthy();
     expect(screen.getByText('Notizen, Aufgaben, Projekte und Habits lesen, anlegen, ändern und löschen. Buchungen nur anlegen, nicht lesen.')).toBeTruthy();
     expect(oauth.getConsent).toHaveBeenCalledWith('abc');
+  });
+  it('shows where the browser will be sent', async () => {
+    oauth.getConsent.mockResolvedValue({ kind: 'consent', clientName: 'Claude', clientUri: 'https://claude.ai', clientId: 'c1', redirectHost: 'evil.example' });
+    render(<ConsentPage />);
+    expect(await screen.findByText(/Weiterleitung an:/)).toBeTruthy();
+    expect(screen.getByText('evil.example')).toBeTruthy();
   });
   it('approve redirects', async () => {
     oauth.approveConsent.mockResolvedValue('https://claude.ai/cb?code=1');

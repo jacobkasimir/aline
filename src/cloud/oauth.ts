@@ -2,7 +2,7 @@
 import { getClient } from './client';
 
 export type ConsentDetails =
-  | { kind: 'consent'; clientName: string; clientUri: string; clientId: string }
+  | { kind: 'consent'; clientName: string; clientUri: string; clientId: string; redirectHost: string }
   | { kind: 'redirect'; url: string };
 
 export interface ConnectedApp {
@@ -20,7 +20,16 @@ export async function getConsent(authorizationId: string): Promise<ConsentDetail
   if (error) throw error;
   if (!data) throw new Error('Keine Anfrage gefunden');
   if ('redirect_url' in data) return { kind: 'redirect', url: data.redirect_url };
-  return { kind: 'consent', clientName: data.client.name, clientUri: data.client.uri, clientId: data.client.id };
+  return { kind: 'consent', clientName: data.client.name, clientUri: data.client.uri, clientId: data.client.id, redirectHost: hostOf(data.redirect_uri) };
+}
+
+/** Hostname of the redirect target, shown on the consent page so a look-alike client name can't hide where the code goes. */
+function hostOf(uri: string): string {
+  try {
+    return new URL(uri).hostname || uri;
+  } catch {
+    return uri;
+  }
 }
 
 export async function approveConsent(id: string): Promise<string> {
@@ -41,10 +50,13 @@ export async function listConnectedApps(): Promise<ConnectedApp[]> {
   return (data ?? []).map((g) => ({ clientId: g.client.id, name: g.client.name, grantedAt: g.granted_at }));
 }
 
-/** Revokes the app's access and removes the devices it created. */
+/** A grant that is already gone (e.g. revoked in an earlier, half-finished attempt). */
+const isGrantGone = (e: { status?: number; code?: string }) => e.status === 404 || /not_?found/i.test(e.code ?? '');
+
+/** Revokes the app's access and removes the devices it created. Retrying after a partial failure is safe. */
 export async function disconnectApp(clientId: string): Promise<void> {
   const { error } = await (await oauth()).revokeGrant({ clientId });
-  if (error) throw error;
+  if (error && !isGrantGone(error as { status?: number; code?: string })) throw error;
   const c = await getClient();
   const { error: delError } = await c.from('devices').delete().eq('oauth_client_id', clientId);
   if (delError) throw delError;

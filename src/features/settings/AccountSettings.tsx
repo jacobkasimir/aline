@@ -394,6 +394,7 @@ function Connected({ info, user }: { info: SyncInfo; user: AccountUser }) {
   const st = effectiveStatus(info);
   const c = info.config;
   const [devices, setDevices] = useState<DeviceRow[] | null>(null);
+  const [grantClientIds, setGrantClientIds] = useState<ReadonlySet<string> | null>(null);
   const [devErr, setDevErr] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<DeviceRow | null>(null);
   const [diag, setDiag] = useState(false);
@@ -456,7 +457,7 @@ function Connected({ info, user }: { info: SyncInfo; user: AccountUser }) {
                   </div>
                   <div className="row">
                     <button className="icon-btn" onClick={() => setRenaming(d)} aria-label={`${d.name} umbenennen`}><Pencil size={16} /></button>
-                    {!current && <DeviceRemoveControl name={d.name} oauthClientId={d.oauthClientId} onRemove={async () => {
+                    {!current && <DeviceRemoveControl name={d.name} oauthClientId={d.oauthClientId} grantClientIds={grantClientIds} onRemove={async () => {
                       const ok = await confirm({ title: `„${d.name}“ entfernen?`, body: 'Das Gerät kann danach nicht mehr synchronisieren und erhält keine Push-Benachrichtigungen mehr. Bereits darauf gespeicherte Daten werden nicht gelöscht (keine Fernlöschung). Wer dort angemeldet ist, kann es erneut verbinden — ändere bei Verdacht dein Passwort.', confirmLabel: 'Entfernen', danger: true });
                       if (!ok) return;
                       try {
@@ -475,7 +476,7 @@ function Connected({ info, user }: { info: SyncInfo; user: AccountUser }) {
         )}
         <p className="xs muted">Ein weiteres Gerät fügst du hinzu, indem du Aline dort öffnest und dich mit demselben Konto anmeldest.</p>
       </Section>
-      <ConnectedApps onChanged={loadDevices} />
+      <ConnectedApps onChanged={loadDevices} onGrants={setGrantClientIds} />
       <PromptDialog open={!!renaming} title="Gerät umbenennen" label="Gerätename" initial={renaming?.name ?? ''} onClose={() => setRenaming(null)} onSubmit={async (v) => {
         if (!renaming) return;
         try {

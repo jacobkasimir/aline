@@ -23,8 +23,8 @@ beforeEach(() => {
 
 describe('oauth', () => {
   it('getConsent returns client details', async () => {
-    oauth.getAuthorizationDetails.mockResolvedValue({ data: { authorization_id: 'a', client: { id: 'c1', name: 'Claude', uri: 'https://claude.ai' } }, error: null });
-    expect(await getConsent('a')).toEqual({ kind: 'consent', clientName: 'Claude', clientUri: 'https://claude.ai', clientId: 'c1' });
+    oauth.getAuthorizationDetails.mockResolvedValue({ data: { authorization_id: 'a', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', client: { id: 'c1', name: 'Claude', uri: 'https://claude.ai' } }, error: null });
+    expect(await getConsent('a')).toEqual({ kind: 'consent', clientName: 'Claude', clientUri: 'https://claude.ai', clientId: 'c1', redirectHost: 'claude.ai' });
   });
   it('getConsent returns redirect when already consented', async () => {
     oauth.getAuthorizationDetails.mockResolvedValue({ data: { redirect_url: 'https://x/cb?code=1' }, error: null });
@@ -54,6 +54,12 @@ describe('oauth', () => {
     expect(client.from).toHaveBeenCalledWith('devices');
     expect(deleteEq).toHaveBeenCalledWith('oauth_client_id', 'c1');
     expect(calls).toEqual(['revoke', 'delete']);
+  });
+  it('disconnectApp treats an already revoked grant as success and still deletes devices', async () => {
+    oauth.revokeGrant.mockResolvedValue({ data: null, error: Object.assign(new Error('not found'), { status: 404 }) });
+    deleteEq.mockResolvedValue({ error: null });
+    await disconnectApp('c1');
+    expect(deleteEq).toHaveBeenCalledWith('oauth_client_id', 'c1');
   });
   it('disconnectApp does not delete devices when revoking fails', async () => {
     oauth.revokeGrant.mockResolvedValue({ data: null, error: new Error('x') });
