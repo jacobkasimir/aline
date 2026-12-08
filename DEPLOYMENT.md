@@ -143,8 +143,12 @@ it mirrors these settings for `localhost`.
 ## 6. Apply the database migrations
 
 ```bash
-npx supabase db push
+npx supabase db push --remote
 ```
+
+(Newer CLI versions target a local Docker stack by default; `--remote` uses the linked project
+from `npx supabase link --project-ref <project-ref>`. The CLI asks for confirmation before it
+changes the hosted project.)
 
 This applies, in order, the files in [`supabase/migrations`](supabase/migrations):
 
@@ -194,10 +198,13 @@ select vault.create_secret('<the same random-hex>', 'aline_cron_secret');
 Deploy the Edge Functions:
 
 ```bash
-npx supabase functions deploy push-dispatch --no-verify-jwt   # called by cron with CRON_SECRET
-npx supabase functions deploy push-test                       # requires a signed-in user
-npx supabase functions deploy delete-account                  # requires a signed-in user
+npx supabase functions deploy push-dispatch --no-verify-jwt --use-api   # called by cron with CRON_SECRET
+npx supabase functions deploy push-test --use-api                       # requires a signed-in user
+npx supabase functions deploy delete-account --use-api                  # requires a signed-in user
 ```
+
+`--use-api` bundles the functions on Supabase's servers. Without it the CLI pulls the
+`edge-runtime` Docker image (about 1 GB) and bundles locally; Aline needs no Docker at all.
 
 Finally add the build variables in Cloudflare Pages (*Settings → Variables and Secrets*, both
 Production and Preview) and redeploy (*Deployments → … → Retry deployment*, or push a commit):
@@ -279,7 +286,7 @@ only affects local development):
 **c) Migration.**
 
 ```bash
-npx supabase db push        # applies 20261208100000_mcp.sql and 20261208100100_mcp_devices.sql
+npx supabase db push --remote   # applies 20261208100000_mcp.sql and 20261208100100_mcp_devices.sql
 ```
 
 This adds the finance lock for OAuth tokens (restrictive RLS on `sync_entities` and
@@ -288,14 +295,14 @@ sees its own device, and `mcp_create_transaction`.
 
 If `db push` refuses because the remote migration history lists versions that are not in
 `supabase/migrations` (or the other way round, e.g. migrations applied by hand in the SQL
-editor), compare with `npx supabase migration list` and mark each version that is already
+editor), compare with `npx supabase migration list --remote` and mark each version that is already
 applied remotely:
 
 ```bash
-npx supabase migration repair --status applied <version>   # e.g. 20261207100400
+npx supabase migration repair --remote --status applied <version>   # e.g. 20261207100400
 ```
 
-Then run `db push` again. Only mark versions whose SQL really is in the database.
+Then run `db push --remote` again. Only mark versions whose SQL really is in the database.
 
 **API row limit.** *Project Settings → Data API → Max rows* must be **at least 1000**: the
 connector reads lists in pages of 1000 rows and stops at the first shorter page.
@@ -304,7 +311,7 @@ connector reads lists in pages of 1000 rows and stops at the first shorter page.
 JWT for the unauthenticated discovery request (this is also set in `supabase/config.jsonc`):
 
 ```bash
-npx supabase functions deploy mcp --no-verify-jwt
+npx supabase functions deploy mcp --no-verify-jwt --use-api
 ```
 
 Do not deploy with a frozen lockfile (`--frozen`): `supabase/functions/deno.lock` does not yet
