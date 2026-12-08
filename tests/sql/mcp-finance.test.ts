@@ -134,3 +134,95 @@ describe('mcp_create_transaction', () => {
     await expect(mcpCreate(txOp('tx-5'), '10000000-0000-4000-8000-0000000000ff')).rejects.toThrow(/revoked/);
   });
 });
+
+describe('devices for OAuth tokens', () => {
+  const claudeDevices = () => asClaude(() => db.query<{ id: string }>('select id from public.devices order by id')).then((r) => r.rows.map((x) => x.id));
+
+  it('claude sees only its own device', async () => {
+    expect(await claudeDevices()).toEqual([DEV_C]);
+    const app = await asApp(() => db.query<{ id: string }>('select id from public.devices order by id'));
+    expect(app.rows.map((x) => x.id)).toEqual([DEV_A1, DEV_C]);
+  });
+
+  it('claude cannot rename or delete the app device', async () => {
+    await asClaude(() => db.query(`update public.devices set name = 'x'`));
+    await asClaude(() => db.query(`delete from public.devices where id = $1`, [DEV_A1]));
+    const r = await asApp(() => db.query<{ id: string; name: string }>('select id, name from public.devices where id = $1', [DEV_A1]));
+    expect(r.rows).toEqual([{ id: DEV_A1, name: 'Mac' }]);
+  });
+
+  it('claude can only insert devices for its own client', async () => {
+    await expect(asClaude(() => db.query(`insert into public.devices (id, name) values (gen_random_uuid(), 'Fake')`))).rejects.toThrow(/row-level security/);
+    await expect(asClaude(() => db.query(`insert into public.devices (id, name, oauth_client_id) values (gen_random_uuid(), 'Fake', 'client-2')`))).rejects.toThrow(/row-level security/);
+    await asClaude(() => db.query('delete from public.devices where id = $1', [DEV_C]));
+    expect(await claudeDevices()).toEqual([]);
+    await asClaude(() => db.query(`insert into public.devices (id, name, oauth_client_id) values ($1, 'Claude', 'client-1')`, [DEV_C]));
+    expect(await claudeDevices()).toEqual([DEV_C]);
+  });
+
+  it('claude cannot push through the app device', async () => {
+    await expect(asClaude(() => rpc(db, 'sync_push', [DEV_A1, [create('t-9', { title: 'x' })]]))).rejects.toThrow(/revoked/);
+  });
+
+  it('mcp_create_transaction with the app device is refused', async () => {
+    await expect(mcpCreate(txOp('tx-6'), DEV_A1)).rejects.toThrow(/revoked/);
+    const r = await asApp(() => db.query(`select 1 from public.sync_entities where id = 'tx-6'`));
+    expect(r.rows).toHaveLength(0);
+  });
+
+  it('a device of another OAuth client is refused', async () => {
+    const other = '10000000-0000-4000-8000-0000000000c2';
+    await asUser(db, A, () => db.query(`insert into public.devices (id, name, oauth_client_id) values ($1, 'Other', 'client-2')`, [other]), 'authenticated', { client_id: 'client-2' });
+    await expect(mcpCreate(txOp('tx-7'), other)).rejects.toThrow(/revoked/);
+  });
+});
+
+describe('finance stays hidden through the sync API', () => {
+  const txRow = () => asApp(() => db.query<{ rev: string; deleted: boolean; data: Record<string, unknown> }>(
+    `select rev, deleted, data from public.sync_entities where tbl = 'transactions' and id = 'tx-1'`)).then((r) => r.rows[0]!);
+
+  async function financeConflict() {
+    const r = await db.query<{ id: string }>(
+      `insert into public.sync_conflicts (user_id, tbl, entity_id, kind, snapshot) values ($1, 'transactions', 'tx-1', 'delete-edit', '{"title":"Gehalt","amountMinor":999}') returning id`, [A]);
+    return r.rows[0]!.id;
+  }
+
+  it('sync_list_conflicts and sync_status show no finance data', async () => {
+    await financeConflict();
+    const list = await asClaude(() => rpc<unknown[]>(db, 'sync_list_conflicts', []));
+    expect(list).toEqual([]);
+    expect(JSON.stringify(list)).not.toContain('Gehalt');
+    const status = await asClaude(() => rpc<{ entityCount: number; conflicts: number }>(db, 'sync_status', []));
+    expect(status.conflicts).toBe(0);
+    const appStatus = await asApp(() => rpc<{ entityCount: number; conflicts: number }>(db, 'sync_status', []));
+    expect(appStatus.conflicts).toBe(1);
+    expect(status.entityCount).toBe(appStatus.entityCount - 1); // tx-1 is not counted for Claude
+  });
+
+  it('sync_resolve_conflict cannot restore a finance snapshot', async () => {
+    const id = await financeConflict();
+    await pushApp([{ opId: opId(), protocol: 1, table: 'transactions', id: 'tx-1', kind: 'delete', baseRev: Number((await txRow()).rev), clientTime: 1 } as SyncOp]);
+    expect(await asClaude(() => rpc<string>(db, 'sync_resolve_conflict', [id, 'restore', DEV_C]))).toBe('not-found');
+    expect((await txRow()).deleted).toBe(true);
+    const c = await asApp(() => db.query<{ resolved_at: string | null }>('select resolved_at from public.sync_conflicts where id = $1', [id]));
+    expect(c.rows[0]!.resolved_at).toBeNull();
+  });
+
+  it('sync_push update and delete on tx-1 leave the row unchanged', async () => {
+    const before = await txRow();
+    const rev = Number(before.rev);
+    const update: SyncOp = {
+      opId: opId(), protocol: 1, table: 'transactions', id: 'tx-1', kind: 'put',
+      fields: { title: 'Gehackt' }, base: { title: 'Brot' }, snapshot: { ...before.data, title: 'Gehackt' }, baseRev: rev, clientTime: 1,
+    };
+    const del = { opId: opId(), protocol: 1, table: 'transactions', id: 'tx-1', kind: 'delete', baseRev: rev, clientTime: 1 } as SyncOp;
+    // The row is invisible to Claude, so both ops end as a no-op (or a rejection): nothing is written, no revision leaks.
+    for (const op of [update, del]) {
+      const [r] = (await asClaude(() => rpc<{ results: OpResult[] }>(db, 'sync_push', [DEV_C, [op]]))).results;
+      expect(['applied', 'rejected']).toContain(r!.status);
+      expect(r!.rev).toBeUndefined();
+      expect(await txRow()).toEqual(before);
+    }
+    expect((await asApp(() => db.query('select 1 from public.sync_conflicts'))).rows).toHaveLength(0);
+  });
+});
