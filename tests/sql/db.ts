@@ -18,8 +18,11 @@ create table auth.users (id uuid primary key, email text);
 create function auth.uid() returns uuid language sql stable as $fn$
   select nullif(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub', '')::uuid
 $fn$;
+create function auth.jwt() returns jsonb language sql stable as $fn$
+  select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)
+$fn$;
 grant usage on schema public, auth to anon, authenticated, service_role;
-grant execute on function auth.uid() to anon, authenticated, service_role;
+grant execute on function auth.uid(), auth.jwt() to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
@@ -45,9 +48,15 @@ export async function addUser(db: Db, id: string, email = `${id.slice(0, 8)}@exa
 type Role = 'authenticated' | 'anon' | 'service_role';
 
 /** Runs `fn` as a signed-in user (role authenticated + JWT claims), like PostgREST does. */
-export async function asUser<T>(db: Db, uid: string | null, fn: () => Promise<T>, role: Role = uid ? 'authenticated' : 'anon'): Promise<T> {
+export async function asUser<T>(
+  db: Db,
+  uid: string | null,
+  fn: () => Promise<T>,
+  role: Role = uid ? 'authenticated' : 'anon',
+  extraClaims: Record<string, unknown> = {},
+): Promise<T> {
   await db.exec(`set role ${role}`);
-  await db.query(`select set_config('request.jwt.claims', $1, false)`, [uid ? JSON.stringify({ sub: uid, role }) : '']);
+  await db.query(`select set_config('request.jwt.claims', $1, false)`, [uid ? JSON.stringify({ sub: uid, role, ...extraClaims }) : '']);
   try {
     return await fn();
   } finally {

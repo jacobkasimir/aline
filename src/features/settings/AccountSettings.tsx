@@ -26,6 +26,7 @@ import { patchConfig } from '../../sync/state';
 import { assessInitial, replaceLocalWithServer, startMerge, startUpload, type InitialCase, type LocalSummary, type MergePlan } from '../../sync/initial';
 import { effectiveStatus, StatusIcon, STATUS_LABEL, useSyncInfo, type SyncInfo } from '../../sync/useSync';
 import { ConflictList } from './SyncConflicts';
+import ConnectedApps, { DeviceRemoveControl } from './ConnectedApps';
 
 function Section({ title, children, id, actions }: { title: string; children: ReactNode; id: string; actions?: ReactNode }) {
   return (
@@ -393,6 +394,7 @@ function Connected({ info, user }: { info: SyncInfo; user: AccountUser }) {
   const st = effectiveStatus(info);
   const c = info.config;
   const [devices, setDevices] = useState<DeviceRow[] | null>(null);
+  const [grantClientIds, setGrantClientIds] = useState<ReadonlySet<string> | null>(null);
   const [devErr, setDevErr] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<DeviceRow | null>(null);
   const [diag, setDiag] = useState(false);
@@ -455,7 +457,7 @@ function Connected({ info, user }: { info: SyncInfo; user: AccountUser }) {
                   </div>
                   <div className="row">
                     <button className="icon-btn" onClick={() => setRenaming(d)} aria-label={`${d.name} umbenennen`}><Pencil size={16} /></button>
-                    {!current && <button className="icon-btn" aria-label={`${d.name} entfernen`} onClick={async () => {
+                    {!current && <DeviceRemoveControl name={d.name} oauthClientId={d.oauthClientId} grantClientIds={grantClientIds} onRemove={async () => {
                       const ok = await confirm({ title: `„${d.name}“ entfernen?`, body: 'Das Gerät kann danach nicht mehr synchronisieren und erhält keine Push-Benachrichtigungen mehr. Bereits darauf gespeicherte Daten werden nicht gelöscht (keine Fernlöschung). Wer dort angemeldet ist, kann es erneut verbinden — ändere bei Verdacht dein Passwort.', confirmLabel: 'Entfernen', danger: true });
                       if (!ok) return;
                       try {
@@ -465,7 +467,7 @@ function Connected({ info, user }: { info: SyncInfo; user: AccountUser }) {
                       } catch (e) {
                         toast(syncErrorText(e), { kind: 'error' });
                       }
-                    }}><Trash2 size={16} /></button>}
+                    }} />}
                   </div>
                 </li>
               );
@@ -474,6 +476,7 @@ function Connected({ info, user }: { info: SyncInfo; user: AccountUser }) {
         )}
         <p className="xs muted">Ein weiteres Gerät fügst du hinzu, indem du Aline dort öffnest und dich mit demselben Konto anmeldest.</p>
       </Section>
+      <ConnectedApps onChanged={loadDevices} onGrants={setGrantClientIds} />
       <PromptDialog open={!!renaming} title="Gerät umbenennen" label="Gerätename" initial={renaming?.name ?? ''} onClose={() => setRenaming(null)} onSubmit={async (v) => {
         if (!renaming) return;
         try {

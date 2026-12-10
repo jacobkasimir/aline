@@ -1,4 +1,11 @@
 {
   "nodeModulesDir": "none",
-  "compilerOptions": { "strict": true }
+  "compilerOptions": { "strict": true },
+  "imports": {
+    "zod": "npm:zod@^3.25",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2",
+    "@modelcontextprotocol/sdk/": "npm:/@modelcontextprotocol/sdk@^1.32.2/",
+    "@supabase/server": "npm:@supabase/server@^1.10.0",
+    "@supabase/middleware": "npm:@supabase/middleware@^1.0.0"
+  }
 }

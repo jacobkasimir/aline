@@ -96,13 +96,14 @@ export interface DeviceRow {
   created_at: string;
   last_seen_at: string | null;
   last_sync_at: string | null;
+  oauthClientId: string | null;
 }
 
 export async function listDevices(): Promise<DeviceRow[]> {
   const c = await getClient();
-  const { data, error } = await c.from('devices').select('id, name, created_at, last_seen_at, last_sync_at').order('created_at');
+  const { data, error } = await c.from('devices').select('id, name, created_at, last_seen_at, last_sync_at, oauth_client_id').order('created_at');
   if (error) throw error;
-  return data as DeviceRow[];
+  return (data as (Omit<DeviceRow, 'oauthClientId'> & { oauth_client_id: string | null })[]).map(({ oauth_client_id, ...d }) => ({ ...d, oauthClientId: oauth_client_id }));
 }
 
 export async function renameDevice(id: string, name: string): Promise<void> {

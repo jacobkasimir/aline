@@ -143,8 +143,12 @@ it mirrors these settings for `localhost`.
 ## 6. Apply the database migrations
 
 ```bash
-npx supabase db push
+npx supabase db push --remote
 ```
+
+(Newer CLI versions target a local Docker stack by default; `--remote` uses the linked project
+from `npx supabase link --project-ref <project-ref>`. The CLI asks for confirmation before it
+changes the hosted project.)
 
 This applies, in order, the files in [`supabase/migrations`](supabase/migrations):
 
@@ -154,6 +158,9 @@ This applies, in order, the files in [`supabase/migrations`](supabase/migrations
 | `…100100_push.sql` | push subscriptions, notification settings (quiet hours, time zone), delivery log; dispatcher functions callable only by the service role |
 | `…100200_realtime.sql` | adds the content-free `sync_state` table to Realtime (devices are only told "something changed") |
 | `…100300_cron.sql` | enables `pg_cron` + `pg_net`, schedules the push dispatcher (every minute) and weekly cleanup |
+| `…100400_search_path.sql` | pins `search_path` on the sync helper functions (Supabase security advisor) |
+| `20261208100000_mcp.sql` | Claude connector (step 10): finance lock for OAuth tokens (restrictive RLS on `sync_entities` and `sync_conflicts`), `devices.oauth_client_id`, and `mcp_create_transaction` (create-only entry for transactions) |
+| `20261208100100_mcp_devices.sql` | Claude connector: an OAuth token only sees and changes its own device row; `mcp_create_transaction` only accepts that device |
 
 Check afterwards: *Database → Tables* shows RLS **enabled** on every table, and *Advisors →
 Security* reports no errors. The repository tests the same SQL against a real Postgres
@@ -191,10 +198,13 @@ select vault.create_secret('<the same random-hex>', 'aline_cron_secret');
 Deploy the Edge Functions:
 
 ```bash
-npx supabase functions deploy push-dispatch --no-verify-jwt   # called by cron with CRON_SECRET
-npx supabase functions deploy push-test                       # requires a signed-in user
-npx supabase functions deploy delete-account                  # requires a signed-in user
+npx supabase functions deploy push-dispatch --no-verify-jwt --use-api   # called by cron with CRON_SECRET
+npx supabase functions deploy push-test --use-api                       # requires a signed-in user
+npx supabase functions deploy delete-account --use-api                  # requires a signed-in user
 ```
+
+`--use-api` bundles the functions on Supabase's servers. Without it the CLI pulls the
+`edge-runtime` Docker image (about 1 GB) and bundles locally; Aline needs no Docker at all.
 
 Finally add the build variables in Cloudflare Pages (*Settings → Variables and Secrets*, both
 Production and Preview) and redeploy (*Deployments → … → Retry deployment*, or push a commit):
@@ -256,7 +266,135 @@ reports as expired. Notifications therefore arrive within about a minute of the 
 To pause all push delivery: `select cron.unschedule('aline-push-dispatch');`
 (re-enable by running the `cron.schedule` statement from the migration again).
 
-## 10. Test the production application
+## 10. Connect Claude (MCP connector)
+
+Optional. Lets Claude (claude.ai, Claude app) work with Aline as a custom connector: create
+tasks and notes, link them, log habits, and add finance transactions. Claude **cannot read
+spending totals or budgets**; it only creates transactions. Access goes through Supabase's OAuth
+server, so every Claude connection is a grant you can revoke in the app.
+
+**a) Signing keys.** *Project Settings → JWT Keys*: the project must use **asymmetric signing
+keys** (tokens carry a `kid`). The function rejects legacy HS256 tokens. New projects have this by
+default; on older ones use *Migrate JWT secret*, then rotate to an ECC (P-256) or RSA key.
+
+**b) OAuth server.** *Authentication → OAuth Server* (hosted dashboard; `supabase/config.jsonc`
+only affects local development):
+1. Enable the OAuth server.
+2. Enable **dynamic client registration** (Claude registers itself).
+3. Set the authorization path / URL to `https://<app-domain>/oauth/consent`.
+
+**c) Migration.**
+
+```bash
+npx supabase db push --remote   # applies 20261208100000_mcp.sql and 20261208100100_mcp_devices.sql
+```
+
+This adds the finance lock for OAuth tokens (restrictive RLS on `sync_entities` and
+`sync_conflicts`), the column `devices.oauth_client_id` with the rule that an OAuth token only
+sees its own device, and `mcp_create_transaction`.
+
+If `db push` refuses because the remote migration history lists versions that are not in
+`supabase/migrations` (or the other way round, e.g. migrations applied by hand in the SQL
+editor), compare with `npx supabase migration list --remote` and mark each version that is already
+applied remotely:
+
+```bash
+npx supabase migration repair --remote --status applied <version>   # e.g. 20261207100400
+```
+
+Then run `db push --remote` again. Only mark versions whose SQL really is in the database.
+
+**API row limit.** *Project Settings → Data API → Max rows* must be **at least 1000**: the
+connector reads lists in pages of 1000 rows and stops at the first shorter page.
+
+**d) Deploy the function.** It validates OAuth tokens itself, so the gateway must not require a
+JWT for the unauthenticated discovery request (this is also set in `supabase/config.jsonc`):
+
+```bash
+npx supabase functions deploy mcp --no-verify-jwt --use-api
+```
+
+Do not deploy with a frozen lockfile (`--frozen`): `supabase/functions/deno.lock` does not yet
+list the MCP dependencies. The function imports `shared/sync` via a relative path; the CLI
+bundles it on deploy. If the deploy fails to resolve it, mirror the folder into
+`supabase/functions/_shared/sync` and re-run the sync tests. Optionally run
+`deno check supabase/functions/mcp/index.ts` first (watch for duplicate `SupabaseClient` type
+errors).
+
+The Edge runtime must provide `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (or
+`SUPABASE_PUBLISHABLE_KEYS`); Supabase injects them. If they are missing, requests fail with a
+500 before reaching the handler: check *Edge Functions → mcp → Logs*.
+
+**e) Verify from the command line:**
+
+```bash
+# 1. Unauthenticated call must be 401 with a resource_metadata hint on the public origin
+curl -i -X POST https://<project-ref>.supabase.co/functions/v1/mcp
+#    → HTTP/2 401, www-authenticate: Bearer resource_metadata="https://<project-ref>.supabase.co/functions/v1/mcp/oauth-protected-resource"
+
+# 2. Protected-resource metadata
+curl -s https://<project-ref>.supabase.co/functions/v1/mcp/oauth-protected-resource
+#    → "resource": ".../functions/v1/mcp", "authorization_servers": ["https://<project-ref>.supabase.co/auth/v1"]
+
+# 3. Authorization server metadata exists
+curl -s https://<project-ref>.supabase.co/auth/v1/.well-known/oauth-authorization-server
+```
+
+**f) Add it in Claude.** claude.ai → *Settings → Connectors → Add custom connector*, URL
+`https://<project-ref>.supabase.co/functions/v1/mcp`. Claude opens Aline's consent page
+(`/oauth/consent`). Sign in there with **e-mail + password**; magic-link and e-mail-confirmation
+flows lose the pending `authorization_id`. Signing in on that page also registers this browser as
+a sync device. Approve. The first tool call creates one device named "Claude" in the device list.
+
+**g) Revoke access.** In Aline: *Einstellungen → Konto & Synchronisierung → Verbundene Apps* →
+*Zugriff entziehen*. This revokes the grant (Claude gets no new tokens) and removes Claude's
+device. Access ends **at the latest when Claude's current access token expires** (about an hour,
+the project's JWT expiry); calls within that window still work and may register a "Claude"
+device again. Such a leftover device, whose app no longer has a grant, shows the normal remove
+button in the device list. While the grant exists, Claude's device is managed under *Verbundene
+Apps* instead.
+
+**h) Account protection.** Connector tokens are refused by `delete-account` and `push-test`
+(403). Supabase Auth itself also accepts them for `PUT /auth/v1/user` (change e-mail or
+password) unless reauthentication is required: enable *Authentication → Providers → Email →
+Secure password change* (and *Secure email change*) so a token alone can't take over the
+account.
+
+**Known limitations (v1)**
+- `[[wikilinks]]` in notes written by Claude become links only after the note is edited once in
+  the app (synced notes do not rebuild the link index).
+- Renaming a task through Claude does not update `[[old title]]` links in notes.
+- Only tokens issued through the OAuth server work; Aline's own session tokens are answered with 403.
+
+**End-to-end check** (after deploying; needs a phone or second device for the sync part)
+- [ ] The three `curl` checks in (e) return the expected results.
+- [ ] The connector only works with OAuth tokens: the successful tool call in Claude proves the
+      OAuth token is accepted, and an app session token is refused with 403
+      `oauth-client-required`:
+      ```bash
+      # access_token of a signed-in Aline session: DevTools → Application → Local Storage →
+      # sb-<project-ref>-auth-token → "access_token"
+      curl -s -X POST -H "Authorization: Bearer <app access_token>" \
+        https://<project-ref>.supabase.co/functions/v1/mcp
+      ```
+      (To look at the claims of any token, decode its middle part:
+      `cut -d. -f2 <<<"$TOKEN" | tr '_-' '/+' | base64 -d` — append `=` until it decodes; an OAuth
+      token has `client_id` and `"role":"authenticated"`.)
+- [ ] Exactly one device "Claude" appears after the first tool call (not one per call).
+- [ ] In claude.ai: "I want to apply to Company X, deadline Friday" → a task and a note are
+      created and linked, and both appear on the phone after sync.
+- [ ] "How much did I spend this month?" → Claude cannot answer (no read access to finance).
+- [ ] "Log 12.50 EUR lunch" → the transaction appears in Aline.
+- [ ] Revoke under *Verbundene Apps*. Note how long Claude keeps working (expected: until its
+      access token expires, at most about an hour) and whether a "Claude" device comes back in
+      that window; if it does, it can be removed with the normal remove button. After that
+      Claude needs to reconnect.
+- [ ] A connector token is refused by `delete-account` (403 `oauth-client-forbidden`). Without
+      the token at hand, this is covered by the function code and `tests/mcp/oauth-claims.test.ts`.
+- [ ] With *Secure password change* on (h), changing the password with a connector token
+      (`PUT /auth/v1/user`) asks for reauthentication instead of succeeding.
+
+## 11. Test the production application
 
 Work through this list on the production URL after each significant release.
 
