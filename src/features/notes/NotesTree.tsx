@@ -3,7 +3,7 @@
  * always visible on wide screens. Folder open/closed state is per device.
  */
 import { useMemo } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronRight, FileText, Folder, FolderOpen, Pin, Plus } from 'lucide-react';
 import { db } from '../../db/db';
@@ -14,8 +14,6 @@ const byName = (a: { name?: string; title?: string }, b: { name?: string; title?
 
 export function NotesTree() {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const activeId = pathname.startsWith('/notes/') ? decodeURIComponent(pathname.slice(7)) : null;
   const data = useLiveQuery(async () => {
     const [folders, notes] = await Promise.all([db.noteFolders.toArray(), db.notes.toArray()]);
     return { folders: folders.filter((f) => !f.archived), notes: notes.filter((n) => !n.archived) };
@@ -63,7 +61,7 @@ export function NotesTree() {
       })}
       {(notesIn.get(parent) ?? []).map((n) => (
         <li key={n.id}>
-          <Link to={`/notes/${n.id}`} className="tree-item tree-note" aria-current={n.id === activeId ? 'page' : undefined} style={{ paddingLeft: 6 + depth * 12 + 13 }}>
+          <Link to={`/notes/${n.id}`} className="tree-item tree-note" style={{ paddingLeft: 6 + depth * 12 + 13 }}>
             {n.pinned ? <Pin size={13} aria-hidden /> : <FileText size={13} aria-hidden />}
             <span className="tree-label">{n.title || 'Ohne Titel'}</span>
           </Link>

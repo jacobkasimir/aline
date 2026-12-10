@@ -7,7 +7,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: [['list']],
-  use: { baseURL: 'http://localhost:4174', locale: 'de-DE', timezoneId: 'Europe/Berlin' },
+  // Full Chromium instead of the separate headless shell: only `npx playwright install chromium` is needed.
+  use: { channel: 'chromium', baseURL: 'http://localhost:4174', locale: 'de-DE', timezoneId: 'Europe/Berlin' },
   webServer: { command: 'npx vite preview --port 4174 --strictPort', port: 4174, reuseExistingServer: false },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome']} },

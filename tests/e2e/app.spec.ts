@@ -135,10 +135,14 @@ test('notes: Markdown with properties and [[links]] to notes and tasks, sidebar 
   // Autocomplete offers the task; Enter inserts the link.
   await expect(page.getByRole('option', { name: /Steuer abgeben/ })).toBeVisible();
   await page.keyboard.press('Enter');
-  // Saved silently in the background: no status flicker, just the stored Markdown.
+  // Nothing is stored while typing; „Speichern“ stores the Markdown and leaves the note open.
   const id = noteId(page);
-  await expect.poll(async () => (await storedNote(page, id))?.body).toBe('## Plan\n- [ ] Angebot einholen\nSiehe [[Steuer abgeben]]');
-  await expect(page.getByText('Gespeichert', { exact: true })).toHaveCount(0);
+  await page.waitForTimeout(700);
+  expect(await storedNote(page, id)).toEqual({ title: '', body: '' });
+  await expect(page.getByText('Noch nicht gespeichert')).toBeVisible();
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible();
+  expect((await storedNote(page, id))?.body).toBe('## Plan\n- [ ] Angebot einholen\nSiehe [[Steuer abgeben]]');
   // The note shows up in the sidebar explorer.
   await expect(page.getByRole('region', { name: 'Notizen-Explorer' }).getByRole('link', { name: 'Projekt Alpha' })).toBeVisible();
   await page.reload();
@@ -150,6 +154,7 @@ test('notes: Markdown with properties and [[links]] to notes and tasks, sidebar 
   await expect(editor).not.toContainText('##');
   await expect(editor).not.toContainText('[[');
   await editor.getByRole('checkbox', { name: 'Aufgabe abhaken' }).click();
+  await page.keyboard.press('ControlOrMeta+s');
   await expect.poll(async () => (await storedNote(page, id))?.body).toContain('- [x] Angebot einholen');
   await expect(editor.getByRole('checkbox', { name: 'Aufgabe abhaken' })).toBeChecked();
   // The caret's line shows the raw Markdown for editing.
@@ -159,9 +164,10 @@ test('notes: Markdown with properties and [[links]] to notes and tasks, sidebar 
   await page.getByRole('button', { name: 'Lesen' }).click();
   await expect(page.getByRole('heading', { name: 'Plan' })).toBeVisible();
   await page.getByRole('checkbox', { name: 'Aufgabe abhaken' }).click();
-  await expect.poll(async () => (await storedNote(page, id))?.body).toContain('- [ ] Angebot einholen');
+  // Following a link closes the note, which saves it.
   await page.locator('.md-view').getByRole('link', { name: 'Steuer abgeben' }).click();
   await expect(page).toHaveURL(/\/tasks\?task=/);
+  await expect.poll(async () => (await storedNote(page, id))?.body).toContain('- [ ] Angebot einholen');
   // A rendered link in the live preview opens on click, too.
   await page.goBack();
   await page.getByRole('button', { name: 'Bearbeiten' }).click();
@@ -175,14 +181,18 @@ test('notes: concurrent edit in another tab is detected, not overwritten', async
   await page.goto('/notes');
   await page.getByRole('button', { name: 'Notiz', exact: true }).click();
   await page.locator('#note-title').fill('Gemeinsam');
+  await page.keyboard.press('ControlOrMeta+s');
   const id = noteId(page);
   await expect.poll(async () => (await storedNote(page, id))?.title).toBe('Gemeinsam');
   const other = await context.newPage();
   await other.goto(page.url());
   await expect(other.locator('#note-title')).toHaveValue('Gemeinsam');
-  // Both tabs edit before either autosave fires (400 ms debounce): tab 1 saves first, tab 2 must detect the conflict.
+  // Both tabs edit; tab 1 saves first, so closing tab 2's note must detect the conflict and stay open.
   await page.locator('#note-title').fill('Version A');
   await other.locator('#note-title').fill('Version B');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect.poll(async () => (await storedNote(page, id))?.title).toBe('Version A');
+  await other.getByRole('button', { name: 'Schließen' }).click();
   await expect(other.getByText('an anderer Stelle geändert')).toBeVisible();
   // Nothing was silently overwritten: the stored title is still tab 1's.
   await expect.poll(async () => (await storedNote(page, id))?.title).toBe('Version A');
@@ -218,6 +228,40 @@ test('notes: typing is flushed when the page is hidden or reloaded, without a pr
   await body.pressSequentially(' und mehr');
   await page.keyboard.press('ControlOrMeta+s');
   await expect.poll(async () => (await storedNote(page, id))?.body, { timeout: 2000 }).toBe('Erste Zeile und mehr');
+});
+
+test('notes: open over the current page, save on close, Escape closes suggestions first @mobile', async ({ page }) => {
+  await page.getByRole('button', { name: 'Schnell erfassen' }).first().click();
+  await page.getByRole('tab', { name: /Notiz/ }).click();
+  await page.locator('#qa-title').fill('Einkauf');
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Notiz' });
+  await expect(dialog).toBeVisible();
+  const id = noteId(page);
+  // The page below is still "Heute".
+  await expect(page.locator('section[aria-labelledby="w-habits"]')).toBeAttached();
+  const body = page.getByRole('textbox', { name: 'Inhalt (Markdown)' });
+  await expect(body).toBeFocused();
+  await body.pressSequentially('Milch /');
+  await expect(page.locator('.cm-tooltip-autocomplete')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.cm-tooltip-autocomplete')).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Notizaktionen' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  expect((await storedNote(page, id))?.body).toBe('');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+  expect((await storedNote(page, id))?.body).toBe('Milch /');
+  // Opened by its address, the note lies over the notes list; renaming it updates links when it is saved.
+  await page.goto(`/notes/${id}`);
+  await page.locator('#note-title').fill('Wocheneinkauf');
+  await page.getByRole('button', { name: 'Schließen' }).click();
+  await expect(page).toHaveURL(/\/notes$/);
+  await expect(page.locator('#main').getByRole('link', { name: /Wocheneinkauf/ })).toBeVisible();
 });
 
 test('finance: exact decimal entry and totals', async ({ page }) => {
@@ -480,6 +524,51 @@ test('gestures: collapsible overdue group on Today tasks @mobile', async ({ page
   await expect(page.getByRole('button', { name: /Überfällig/ })).toHaveAttribute('aria-expanded', 'false');
   await page.getByRole('button', { name: /Überfällig/ }).press('Enter');
   await expect(page.locator('.list-row', { hasText: 'Alt' })).toBeVisible();
+});
+
+/** Writes habit groups and daily check-off habits straight into the local database. */
+async function addGroupedHabits(page: Page, groups: { id: string; name: string; parentId: string | null }[], habits: { name: string; groupId: string | null }[]) {
+  await page.evaluate(({ groups, habits }) => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('aline');
+    open.onsuccess = () => {
+      const tx = open.result.transaction(['habitGroups', 'habits'], 'readwrite');
+      const ts = Date.now();
+      groups.forEach((g, i) => tx.objectStore('habitGroups').put({ ...g, order: i, collapsed: false, archived: false, createdAt: ts, updatedAt: ts }));
+      habits.forEach((h, i) => tx.objectStore('habits').put({ id: `e2e-h${i}`, ...h, description: '', icon: 'circle', startDate: '2026-01-01', trackingType: 'binary', metrics: [], versions: [{ effectiveFrom: '2026-01-01', schedule: { kind: 'daily' }, targets: {}, completionMode: 'all' }], pauses: [], milestones: [], order: i, archived: false, createdAt: ts, updatedAt: ts }));
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+    open.onerror = () => reject(open.error);
+  }), { groups, habits });
+}
+
+test('today habits: top-level groups unfold; the dialog has one tab per group @mobile', async ({ page }) => {
+  await addGroupedHabits(page,
+    [{ id: 'g1', name: 'Gesundheit', parentId: null }, { id: 'g2', name: 'Sport', parentId: 'g1' }, { id: 'g3', name: 'Lernen', parentId: null }],
+    [{ name: 'Wasser trinken', groupId: 'g1' }, { name: 'Joggen', groupId: 'g2' }, { name: 'Vokabeln', groupId: 'g3' }]);
+  await page.reload();
+  const card = page.locator('section[aria-labelledby="w-habits"]');
+  const health = card.getByRole('button', { name: 'Gesundheit' });
+  await expect(health).toHaveAttribute('aria-expanded', 'false');
+  await expect(card.getByRole('button', { name: 'Sport' })).toHaveCount(0);
+  await expect(card.getByText('Joggen')).toBeHidden();
+  await health.click();
+  await expect(card.getByText('Joggen')).toBeVisible();
+  await page.reload(); // remembered per device
+  await expect(health).toHaveAttribute('aria-expanded', 'true');
+
+  await card.getByRole('button', { name: 'Alle öffnen' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Gewohnheiten' });
+  await expect(dialog.getByRole('tab', { name: 'Gesundheit 0/2' })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByRole('heading', { name: 'Sport' })).toBeVisible();
+  await dialog.getByRole('button', { name: /^Joggen: Geschafft/ }).click();
+  await expect(dialog.getByRole('tab', { name: 'Gesundheit 1/2' })).toBeVisible();
+  await page.getByRole('tab', { name: /Gesundheit/ }).press('ArrowRight');
+  await expect(dialog.getByRole('tab', { name: /Lernen/ })).toBeFocused();
+  await expect(dialog.getByText('Vokabeln')).toBeVisible();
+  await expect(dialog.getByText('Joggen')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(card.getByText('1/3 geschafft')).toBeVisible();
 });
 
 test('gestures: today habits day switcher (buttons and swipe) @mobile', async ({ page }) => {

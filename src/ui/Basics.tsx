@@ -1,5 +1,5 @@
-import { useId, type ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2, Info, Loader2 } from 'lucide-react';
+import { useId, type KeyboardEvent, type ReactNode } from 'react';
+import { AlertTriangle, CheckCircle2, Info, PencilLine } from 'lucide-react';
 import { t } from '../i18n/de';
 
 export function PageHeader({ title, subtitle, actions, children }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
@@ -59,6 +59,27 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
   );
 }
 
+/** Tab bar for switching the content below it (arrow keys move between tabs). The panel uses `${id}-panel`. */
+export function Tabs<T extends string>({ id, value, onChange, options, label }: { id: string; value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; label: string }) {
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = options.findIndex((o) => o.value === value);
+    const last = options.length - 1;
+    const next = e.key === 'ArrowRight' ? (i === last ? 0 : i + 1) : e.key === 'ArrowLeft' ? (i <= 0 ? last : i - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? last : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    onChange(options[next]!.value);
+    const tab = e.currentTarget.children[next] as HTMLElement;
+    tab.focus();
+  };
+  return (
+    <div className="tabs" role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="tab" aria-selected={value === o.value} aria-controls={`${id}-panel`} tabIndex={value === o.value ? 0 : -1} onClick={(e) => { onChange(o.value); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }}>{o.label}</button>
+      ))}
+    </div>
+  );
+}
+
 export function ProgressBar({ value, max, state, label }: { value: number; max: number; state?: 'ok' | 'warn' | 'over' | 'done'; label: string }) {
   const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : value > 0 ? 100 : 0;
   return (
@@ -81,11 +102,10 @@ export function Ring({ ratio, size = 34, done, label }: { ratio: number; size?: 
   );
 }
 
-export function SaveIndicator({ state }: { state: 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'conflict' }) {
-  if (state === 'idle') return null;
+export function SaveIndicator({ state }: { state: 'unsaved' | 'saved' | 'error' | 'conflict' }) {
   if (state === 'error' || state === 'conflict') return <span className="save-state error" role="status"><AlertTriangle size={14} /> {state === 'conflict' ? 'Konflikt – nicht gespeichert' : t.common.saveFailed}</span>;
   if (state === 'saved') return <span className="save-state" role="status"><CheckCircle2 size={14} /> {t.common.saved}</span>;
-  return <span className="save-state" role="status"><Loader2 size={14} className="spin" /> {t.common.saving}</span>;
+  return <span className="save-state" role="status"><PencilLine size={14} /> {t.common.unsaved}</span>;
 }
 
 export function Loading() {

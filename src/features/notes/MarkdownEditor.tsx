@@ -47,7 +47,6 @@ interface Props {
   resolve: Resolve;
   selfId: string;
   folderId: string | null;
-  autoFocus?: boolean;
 }
 
 type Format = 'bold' | 'italic' | 'strike' | 'heading' | 'list' | 'numbered' | 'task' | 'quote' | 'link' | 'code' | 'table';
@@ -108,7 +107,7 @@ function format(view: EditorView, kind: Format) {
   return true;
 }
 
-export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor({ value, onChange, candidates, resolve, selfId, folderId, autoFocus }, ref) {
+export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor({ value, onChange, candidates, resolve, selfId, folderId }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const [busy, setBusy] = useState(0);
@@ -248,13 +247,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       }),
     });
     viewRef.current = view;
-    if (autoFocus) view.focus();
     return () => {
       viewRef.current = null;
       view.destroy();
     };
     // The editor is created once; later prop changes reach it through refs and effects.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Outside changes (other tab, "Erledigte nach unten", conflict resolution): apply the minimal diff.

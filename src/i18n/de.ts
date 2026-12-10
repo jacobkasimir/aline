@@ -10,7 +10,7 @@ export const de = {
     save: 'Speichern', cancel: 'Abbrechen', delete: 'Löschen', edit: 'Bearbeiten', close: 'Schließen', create: 'Erstellen', add: 'Hinzufügen', undo: 'Rückgängig',
     rename: 'Umbenennen', archive: 'Archivieren', unarchive: 'Wiederherstellen', duplicate: 'Duplizieren', moveUp: 'Nach oben', moveDown: 'Nach unten', move: 'Verschieben',
     more: 'Weitere Aktionen', search: 'Suchen', none: 'Keine', back: 'Zurück', done: 'Fertig', open: 'Öffnen', confirm: 'Bestätigen', skip: 'Überspringen', today: 'Heute',
-    saving: 'Speichert …', saved: 'Gespeichert', saveFailed: 'Konnte nicht speichern', name: 'Name', title: 'Titel', description: 'Beschreibung', date: 'Datum', time: 'Uhrzeit',
+    unsaved: 'Noch nicht gespeichert', saved: 'Gespeichert', saveFailed: 'Konnte nicht speichern', name: 'Name', title: 'Titel', description: 'Beschreibung', date: 'Datum', time: 'Uhrzeit',
     notEnoughData: 'Noch nicht genug Daten', archived: 'Archiviert', showArchived: 'Archivierte zeigen', hideArchived: 'Archivierte ausblenden', all: 'Alle', topLevel: 'Oberste Ebene',
     deleted: 'Gelöscht', tags: 'Schlagwörter', noTags: 'Keine Schlagwörter',
   },

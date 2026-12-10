@@ -10,6 +10,8 @@ export interface DialogProps {
   onClose: () => void;
   title: ReactNode;
   children: ReactNode;
+  /** Controls between the title and the close button. */
+  actions?: ReactNode;
   footer?: ReactNode;
   size?: 'normal' | 'wide';
   /** On small screens: full-screen form instead of bottom sheet. */
@@ -18,14 +20,18 @@ export interface DialogProps {
   /** Element to focus initially (selector inside dialog). */
   initialFocus?: string;
   hideTitle?: boolean;
+  /** Content that handles Escape itself right now (e.g. open suggestions): return true to stay open. */
+  keepOnEscape?: (target: HTMLElement) => boolean;
 }
 
 /** Accessible modal dialog: focus trap, Escape to close, focus restoration, scroll lock. */
-export function Dialog({ open, onClose, title, children, footer, size = 'normal', fullOnMobile, className, initialFocus, hideTitle }: DialogProps) {
+export function Dialog({ open, onClose, title, children, actions, footer, size = 'normal', fullOnMobile, className, initialFocus, hideTitle, keepOnEscape }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const keepOnEscapeRef = useRef(keepOnEscape);
+  keepOnEscapeRef.current = keepOnEscape;
 
   useEffect(() => {
     if (!open) return;
@@ -40,7 +46,11 @@ export function Dialog({ open, onClose, title, children, footer, size = 'normal'
       // Only the topmost dialog handles keys.
       const dialogs = document.querySelectorAll('[data-dialog]');
       if (dialogs[dialogs.length - 1] !== node) return;
+      // A menu opened from this dialog lies above it and handles its own keys.
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest('[role="menu"]')) return;
       if (e.key === 'Escape') {
+        if (target && keepOnEscapeRef.current?.(target)) return;
         e.stopPropagation();
         onCloseRef.current();
       } else if (e.key === 'Tab') {
@@ -71,6 +81,7 @@ export function Dialog({ open, onClose, title, children, footer, size = 'normal'
       <div ref={ref} data-dialog role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={`dialog ${size === 'wide' ? 'dialog-wide' : ''} ${fullOnMobile ? 'dialog-full' : ''} ${className ?? ''}`}>
         <div className="dialog-head" style={hideTitle ? { position: 'absolute', opacity: 0, pointerEvents: 'none' } : undefined}>
           <h2 id={titleId}>{title}</h2>
+          {actions && <div className="dialog-actions">{actions}</div>}
           <button type="button" className="icon-btn" onClick={onClose} aria-label={t.common.close}>
             <X size={18} />
           </button>

@@ -74,10 +74,22 @@
   .picker-meta { max-width: 40%; flex-wrap: wrap; justify-content: flex-end; }
 }
 
-/* ---- Today habits: day switcher (buttons + swipe) and collapsible groups ---- */
-.today-habit-days { display: flex; align-items: center; gap: 4px; padding: 0 16px 2px; }
+/* ---- Today habits: day switcher, top-level groups that unfold, dialog with one tab per group ---- */
+.today-habit-days { display: flex; align-items: center; gap: 4px; padding: 0 var(--s4) var(--s1); }
 .today-habit-day { font-size: 13px; font-weight: 600; color: var(--text-secondary); min-width: 72px; text-align: center; }
-.today-habit-group > .collapsible-head { padding: 8px 16px 2px; }
+.today-habit-summary { margin-left: auto; padding-right: 4px; }
+.today-habit-empty { padding: 0 var(--s5) var(--s4); }
+.today-habit-group { border-top: 1px solid var(--border-subtle); }
+.today-habit-group > .collapsible-head { padding: 0 var(--s5) 0 var(--s3); }
+/* The whole row unfolds the group, not just its name. */
+.today-habit-group > .collapsible-head > .collapsible-toggle { flex: 1; min-width: 0; min-height: var(--tap); font-size: var(--fs-body); font-weight: 600; color: var(--text); }
+.today-habit-progress { display: inline-flex; align-items: center; gap: var(--s2); font-weight: 500; }
+.today-habit-sub { margin: 0; padding: var(--s3) var(--s3) var(--s1); }
+.habits-dialog .tabs { flex: none; margin: 0; }
+.habits-dialog .today-habit-days { padding-inline: 0; }
+/* Keeps the dialog from jumping when a tab has only a few habits. */
+.habits-dialog .dialog-body { min-height: min(60dvh, 440px); }
+.today-habit-count { margin-left: 4px; font-size: var(--fs-xs); font-weight: 500; color: var(--text-secondary); }
 
 /* ---- Focus list rows with swipe actions ---- */
 .focus-item.swipe-host { display: block; padding: 0; }

@@ -1,5 +1,5 @@
 /**
- * Registry of pending writes (e.g. note autosave) that must be flushed before reload or navigation.
+ * Registry of pending writes (e.g. the open note) that must be flushed before reload or app switch.
  *
  * Saving is silent (like Apple Notes): there is no "Leave site?" prompt. Instead pending writes
  * are flushed as soon as the page is hidden (app switch, tab switch, lock screen) or unloaded —

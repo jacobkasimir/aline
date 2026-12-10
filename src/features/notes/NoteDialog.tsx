@@ -1,5 +1,12 @@
+/**
+ * A note as a dialog over the current page (route `/notes/:id`, see App.tsx).
+ *
+ * Text is not saved while typing: it is stored when the note closes – by the close button, Escape,
+ * a click beside it, or by following a link – and on „Speichern“ / ⌘S. Leaving the app (reload,
+ * closing the tab, switching apps) counts as closing, because the browser may never return.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Archive, ArrowDownWideNarrow, Download, FileStack, History, ListChecks, ListTree, Pin, Share, Star, Trash2 } from 'lucide-react';
 import { db } from '../../db/db';
@@ -10,7 +17,7 @@ import { moveCheckedToBottom, setAllTasks, taskCheckboxOffsets, toggleTaskCheckb
 import { findHeading, noteHeadings, type NoteHeading } from '../../domain/noteStructure';
 import { useSettings } from '../../app/context';
 import { markDirty, registerFlusher } from '../../app/pendingSaves';
-import { Callout, EmptyState, Loading, Segmented } from '../../ui/Basics';
+import { Callout, EmptyState, SaveIndicator, Segmented } from '../../ui/Basics';
 import { Dialog, useConfirm } from '../../ui/Dialog';
 import { Menu } from '../../ui/Menu';
 import { PromptDialog } from '../../ui/PromptDialog';
@@ -32,10 +39,15 @@ import './notes.css';
 import { isStorageFull } from '../../app/saveErrors';
 
 type Mode = 'edit' | 'read';
-interface Snapshot { title: string; body: string; properties: NoteProperties }
+/** What „Speichern“ stores. `tags` stays undefined until they are edited here. */
+interface Snapshot { title: string; body: string; properties: NoteProperties; tags?: string[] }
+type SaveOutcome = 'saved' | 'conflict' | 'failed';
 
-/** Saving is silent, as in Apple Notes: shortly after typing stops, and at once on blur, ⌘S, leaving the page or hiding the app. */
-const AUTOSAVE_MS = 400;
+const toSnapshot = (n: Note): Snapshot => ({ title: n.title, body: n.body, properties: n.properties ?? {} });
+
+/** Escape first closes the editor's own suggestions or search bar. */
+const editorUsesEscape = (target: HTMLElement) => !!target.closest('.cm-editor')?.querySelector('.cm-tooltip-autocomplete, .cm-search');
+
 /** Per-device view preference. (New key: the live preview editor is the default for everyone.) */
 const MODE_KEY = 'aline.noteView';
 
@@ -47,20 +59,21 @@ function storedMode(): Mode {
   }
 }
 
-export default function NoteEditorPage() {
-  const { id = '' } = useParams();
+export default function NoteDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const note = useLiveQuery(() => db.notes.get(id).then((n) => n ?? null), [id]);
-  if (note === undefined) return <Loading />;
-  if (note === null) return <div className="page"><EmptyState title="Notiz nicht gefunden">Sie wurde vielleicht gelöscht oder ist in einem anderen Browser gespeichert.</EmptyState><div className="row" style={{ justifyContent: 'center' }}><Link to="/notes" className="btn">Zu den Notizen</Link></div></div>;
-  return <Editor key={note.id} initial={note} />;
+  // Keeps the editor (and its unsaved text) if the note is deleted elsewhere while it is open.
+  const opened = useRef<Note | null>(null);
+  if (note) opened.current ??= note;
+  if (opened.current) return <Editor initial={opened.current} onClose={onClose} />;
+  if (note === undefined) return null;
+  return <Dialog open onClose={onClose} title="Notiz"><EmptyState title="Notiz nicht gefunden" action={<button type="button" className="btn" onClick={onClose}>{t.common.close}</button>}>Sie wurde vielleicht gelöscht oder ist in einem anderen Browser gespeichert.</EmptyState></Dialog>;
 }
 
-function Editor({ initial }: { initial: Note }) {
+function Editor({ initial, onClose }: { initial: Note; onClose: () => void }) {
   const s = useSettings();
-  const navigate = useNavigate();
   const confirm = useConfirm();
   const toast = useToast();
-  const [doc, setDoc] = useState<Snapshot>({ title: initial.title, body: initial.body, properties: initial.properties ?? {} });
+  const [doc, setDoc] = useState<Snapshot>(() => toSnapshot(initial));
   const [mode, setModeState] = useState<Mode>(initial.body.trim() ? storedMode() : 'edit');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [conflict, setConflict] = useState<Note | null>(null);
@@ -69,15 +82,20 @@ function Editor({ initial }: { initial: Note }) {
   const [showProps, setShowProps] = useState(Object.keys(initial.properties ?? {}).length > 0);
   const baseRev = useRef(initial.rev);
   const dirty = useRef(false);
-  const timer = useRef<number | undefined>(undefined);
+  /** Footer status; null until the first change. */
+  const [status, setStatus] = useState<'unsaved' | 'saved' | null>(null);
+  const closing = useRef(false);
   /** The save in progress; saves run one after another so each uses the revision of the previous one. */
   const inflight = useRef<Promise<void> | null>(null);
-  /** A conflict is waiting for the user's decision: no automatic saves until then. */
+  /** A conflict is waiting for the user's decision: nothing is saved until then. */
   const inConflict = useRef(false);
   const latest = useRef(doc);
   latest.current = doc;
   const token = useRef({});
-  const titleAtFocus = useRef(initial.title);
+  /** The stored title: links in other notes follow when a save changes it. */
+  const savedTitle = useRef(initial.title);
+  /** Where the caret starts: the title of a new note, else its empty text; existing notes open without a keyboard. */
+  const [initialFocus] = useState(() => (!initial.title ? '#note-title' : !initial.body ? '.cm-content' : undefined));
   const targets = useLinkTargets();
   const editorRef = useRef<MarkdownEditorHandle>(null);
   const { hash } = useLocation();
@@ -93,35 +111,56 @@ function Editor({ initial }: { initial: Note }) {
     } catch { /* per-viewer convenience only */ }
   };
 
+  const setDirty = useCallback((isDirty: boolean) => {
+    dirty.current = isDirty;
+    markDirty(token.current, isDirty);
+  }, []);
+
+  /** Shows a stored state of the note in place of the current text. */
+  const adopt = useCallback((n: Note) => {
+    baseRev.current = n.rev;
+    savedTitle.current = n.title;
+    latest.current = toSnapshot(n);
+    setDoc(latest.current);
+  }, []);
+
   // Another tab, a renamed link target or a sync saved a newer revision while we have no local changes: adopt it.
   useEffect(() => {
-    if (!live || live.rev === baseRev.current) return;
-    if (!dirty.current && !inflight.current) {
-      baseRev.current = live.rev;
-      setDoc({ title: live.title, body: live.body, properties: live.properties ?? {} });
-    }
-  }, [live]);
+    if (live && live.rev !== baseRev.current && !dirty.current && !inflight.current) adopt(live);
+  }, [live, adopt]);
 
-  const save = useCallback(async (forceSave = false): Promise<void> => {
-    window.clearTimeout(timer.current);
+  const save = useCallback(async (force = false): Promise<SaveOutcome> => {
     while (inflight.current) await inflight.current;
-    if (!forceSave && (!dirty.current || inConflict.current)) return;
+    if (!force && !dirty.current) return 'saved';
+    if (!force && inConflict.current) return 'conflict';
     const snapshot = latest.current;
+    let outcome: SaveOutcome = 'failed';
     const run = (async () => {
       try {
-        const res = await saveNote(initial.id, baseRev.current, { title: snapshot.title, body: snapshot.body, properties: snapshot.properties }, { force: forceSave });
+        const res = await saveNote(initial.id, baseRev.current, { title: snapshot.title, body: snapshot.body, properties: snapshot.properties, ...(snapshot.tags ? { tags: snapshot.tags } : {}) }, { force });
         if (res.ok) {
+          outcome = 'saved';
           baseRev.current = res.rev;
-          if (latest.current === snapshot) {
-            dirty.current = false;
-            markDirty(token.current, false);
-          } else {
-            timer.current = window.setTimeout(() => void save(), AUTOSAVE_MS);
-          }
           inConflict.current = false;
           setConflict(null);
           setErrorMsg(null);
+          if (latest.current === snapshot) {
+            setDirty(false);
+            setStatus('saved');
+          }
+          // Like renaming a file in Obsidian, links in other notes follow.
+          const before = savedTitle.current;
+          savedTitle.current = snapshot.title;
+          if (before.trim() !== snapshot.title.trim()) {
+            const changed = await cascadeRename(before, snapshot.title, { type: 'note', id: initial.id });
+            await refreshLinksForTitle(snapshot.title);
+            if (changed) toast(`${changed} ${changed === 1 ? 'Link wurde' : 'Links wurden'} auf den neuen Titel angepasst.`);
+            // The note may link to itself.
+            const cur = await db.notes.get(initial.id);
+            if (cur && cur.rev !== baseRev.current && latest.current === snapshot) adopt(cur);
+          }
         } else if (res.reason === 'conflict') {
+          outcome = 'conflict';
           inConflict.current = true;
           setConflict(res.current);
         } else {
@@ -137,56 +176,58 @@ function Editor({ initial }: { initial: Note }) {
     } finally {
       inflight.current = null;
     }
-  }, [initial.id]);
+    return outcome;
+  }, [initial.id, toast, setDirty, adopt]);
 
-  useEffect(() => registerFlusher(() => save()), [save]);
-  useEffect(() => () => {
-    if (dirty.current) void save();
-    markDirty(token.current, false);
-  }, [save]);
-  // ⌘S / Ctrl+S anywhere on the page: save now instead of the browser's "Save page" dialog.
+  /** Saves, then closes. If saving is impossible the note stays open with the reason; closing again offers to discard. */
+  const close = async () => {
+    if (closing.current) return;
+    closing.current = true;
+    const alreadyShown = !!conflict || !!errorMsg;
+    const ok = (await save()) === 'saved';
+    if (!ok && alreadyShown && (await confirm({ title: 'Ohne Speichern schließen?', body: 'Deine Änderungen an dieser Notiz gehen dabei verloren.', confirmLabel: 'Änderungen verwerfen', danger: true }))) setDirty(false);
+    if (ok || !dirty.current) onClose();
+    else closing.current = false;
+  };
+
+  // Left without `close` (a link in the note, the back button): there is no window left to ask in,
+  // so a conflict keeps this text and puts the other one under „Frühere Versionen“.
+  const leave = useRef(async () => {});
+  leave.current = async () => {
+    let outcome = await save();
+    if (outcome === 'conflict') {
+      outcome = await save(true);
+      if (outcome === 'saved') toast('Die Notiz wurde auch an anderer Stelle geändert. Deine Version ist gespeichert, die andere liegt unter „Frühere Versionen“.');
+    }
+    if (outcome !== 'saved') toast('Die Notiz konnte nicht gespeichert werden.', { kind: 'error' });
+    setDirty(false);
+  };
+  useEffect(() => () => { if (dirty.current) void leave.current(); }, []);
+  useEffect(() => registerFlusher(async () => { await save(); }), [save]);
+
+  // ⌘S saves instead of opening the browser's "Save page" dialog; ⌘E switches between editing and reading.
+  const shortcuts = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  shortcuts.current = (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key !== 's' && key !== 'e') return;
+    e.preventDefault();
+    if (key === 's') void save();
+    else setMode(mode === 'edit' ? 'read' : 'edit');
+  };
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        void save();
-      }
-    };
+    const onKey = (e: KeyboardEvent) => shortcuts.current(e);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [save]);
+  }, []);
 
   const change = (next: Snapshot) => {
     setDoc(next);
     latest.current = next;
-    dirty.current = true;
-    markDirty(token.current, true);
-    if (!inConflict.current) {
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => void save(), AUTOSAVE_MS);
-    }
+    setDirty(true);
+    setStatus('unsaved');
   };
   const candidates = useMemo(() => [...targets.notes, ...targets.tasks], [targets]);
-
-  /** Title committed (blur): like renaming a file in Obsidian, links in other notes follow. */
-  const commitTitle = async () => {
-    const before = titleAtFocus.current;
-    const after = latest.current.title;
-    if (before.trim() === after.trim()) return;
-    await save();
-    const changed = await cascadeRename(before, after, { type: 'note', id: initial.id });
-    await refreshLinksForTitle(after);
-    titleAtFocus.current = after;
-    if (changed) toast(`${changed} ${changed === 1 ? 'Link wurde' : 'Links wurden'} auf den neuen Titel angepasst.`);
-  };
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === 'e') {
-      e.preventDefault();
-      setMode(mode === 'edit' ? 'read' : 'edit');
-    }
-  };
 
   const path = folderPath(folders, meta.folderId);
 
@@ -229,12 +270,9 @@ function Editor({ initial }: { initial: Note }) {
   };
 
   return (
-    <div className="page page-narrow" onKeyDown={onKeyDown} onBlur={() => { if (dirty.current) void save(); }}>
-      <div className="row-wrap" style={{ marginBottom: 12 }}>
-        <nav className="breadcrumbs note-crumbs" aria-label="Pfad" style={{ flex: 1, minWidth: 0 }}>
-          <Link to="/notes">{t.nav.notes}</Link>
-          {path.map((f) => <span key={f.id} className="row" style={{ gap: 4 }}>›<Link to={`/notes?folder=${f.id}`}>{f.name}</Link></span>)}
-        </nav>
+    <Dialog open onClose={() => void close()} className="note-dialog" fullOnMobile initialFocus={initialFocus} keepOnEscape={editorUsesEscape}
+      title={<>Notiz{path.length > 0 && <span className="note-dialog-path"> in {path.map((f) => f.name).join(' › ')}</span>}</>}
+      actions={<>
         <Segmented label="Ansicht" value={mode} onChange={setMode} options={[{ value: 'edit', label: 'Bearbeiten' }, { value: 'read', label: 'Lesen' }]} />
         {headings.length > 0 && (
           <Menu label="Gliederung" trigger={<><ListTree size={15} /><span className="sr-only">Gliederung</span></>} items={[
@@ -244,7 +282,6 @@ function Editor({ initial }: { initial: Note }) {
         )}
         <Menu label="Farbe" trigger={<><NoteColorDot color={meta.color} className="note-dot-lg" /><span className="sr-only">Farbe: {noteColorLabel(meta.color)}</span></>} items={noteColorMenu(meta)} />
         <button type="button" className="icon-btn" aria-pressed={meta.pinned} aria-label={meta.pinned ? 'Nicht mehr anheften' : 'Anheften'} onClick={() => updateNoteMeta(meta.id, { pinned: !meta.pinned })}><Pin size={17} fill={meta.pinned ? 'currentColor' : 'none'} /></button>
-        <button type="button" className="icon-btn" aria-label="Teilen" title="Teilen" onClick={() => void share()}><Share size={17} /></button>
         <button type="button" className="icon-btn" aria-pressed={meta.favorite} aria-label={meta.favorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten'} onClick={() => updateNoteMeta(meta.id, { favorite: !meta.favorite })}><Star size={17} fill={meta.favorite ? 'currentColor' : 'none'} /></button>
         <Menu label="Notizaktionen" items={[
           { label: showProps ? 'Eigenschaften ausblenden' : 'Eigenschaften anzeigen', onSelect: () => setShowProps((x) => !x) },
@@ -266,24 +303,27 @@ function Editor({ initial }: { initial: Note }) {
           { label: meta.archived ? t.common.unarchive : t.common.archive, icon: <Archive size={15} />, onSelect: () => updateNoteMeta(meta.id, { archived: !meta.archived }) },
           { label: t.common.delete, icon: <Trash2 size={15} />, danger: true, onSelect: async () => {
             if (!(await confirm({ title: 'Notiz löschen?', body: 'Die Notiz, ihre gespeicherten Versionen und Bilder, die nur sie verwendet, werden gelöscht. Links auf sie bleiben als „nicht vorhanden“ stehen.', confirmLabel: 'Löschen', danger: true }))) return;
-            dirty.current = false;
-            markDirty(token.current, false);
-            window.clearTimeout(timer.current);
+            setDirty(false);
             const old = await deleteNote(meta.id);
-            navigate('/notes');
+            onClose();
             if (old) toast('Notiz gelöscht', { undo: () => restoreDeletedNote(old) });
           } },
         ]} />
-      </div>
-
-      {errorMsg && <div style={{ marginBottom: 12 }}><Callout kind="error">{errorMsg} <button className="btn btn-sm" onClick={() => save(false)}>Erneut versuchen</button></Callout></div>}
+      </>}
+      footer={<>
+        {conflict ? <SaveIndicator state="conflict" /> : errorMsg ? <SaveIndicator state="error" /> : status ? <SaveIndicator state={status} />
+          : <span className="save-state">Bearbeitet {new Intl.DateTimeFormat(s.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(meta.updatedAt)}</span>}
+        <button type="button" className="btn btn-primary" title="Speichern (⌘S)" onClick={() => void save()}>{t.common.save}</button>
+      </>}>
+      <div>
+      {errorMsg && <div style={{ marginBottom: 12 }}><Callout kind="error">{errorMsg} <button className="btn btn-sm" onClick={() => void save()}>Erneut versuchen</button></Callout></div>}
       {conflict && (
         <div style={{ marginBottom: 12 }}>
           <Callout kind="warn">
             <strong>Diese Notiz wurde an anderer Stelle geändert</strong> (z. B. in einem anderen Tab). Deine Änderungen wurden noch nicht gespeichert.
             <div className="row-wrap" style={{ marginTop: 8 }}>
               <button className="btn btn-sm" onClick={async () => { await save(true); toast('Deine Version wurde gespeichert. Die andere ist unter „Frühere Versionen“ abrufbar.'); }}>Meine Version behalten</button>
-              <button className="btn btn-sm" onClick={() => { baseRev.current = conflict.rev; dirty.current = false; inConflict.current = false; markDirty(token.current, false); setDoc({ title: conflict.title, body: conflict.body, properties: conflict.properties ?? {} }); setConflict(null); }}>Andere Version laden (meine verwerfen)</button>
+              <button className="btn btn-sm" onClick={() => { inConflict.current = false; setDirty(false); adopt(conflict); setConflict(null); setStatus(null); }}>Andere Version laden (meine verwerfen)</button>
             </div>
           </Callout>
         </div>
@@ -292,9 +332,7 @@ function Editor({ initial }: { initial: Note }) {
 
       <label htmlFor="note-title" className="sr-only">Titel</label>
       <input id="note-title" className="input-bare input-title" placeholder="Ohne Titel" value={doc.title} maxLength={500}
-        onFocus={() => { titleAtFocus.current = latest.current.title; }}
         onChange={(e) => change({ ...latest.current, title: e.target.value })}
-        onBlur={() => void commitTitle()}
         onKeyDown={(e) => {
           // Enter (or ↓ at the end) continues in the note body, as in Obsidian.
           const atEnd = e.currentTarget.selectionStart === e.currentTarget.value.length;
@@ -303,18 +341,14 @@ function Editor({ initial }: { initial: Note }) {
             document.querySelector<HTMLElement>('.md-cm .cm-content')?.focus();
           }
         }}
-        enterKeyHint="next"
-        autoFocus={!initial.title} />
-      <div className="row-wrap small muted" style={{ margin: '8px 0 16px' }}>
-        <span>Bearbeitet {new Intl.DateTimeFormat(s.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(meta.updatedAt)}</span>
-      </div>
-      <div style={{ marginBottom: 12 }}><TagInput value={meta.tags} onChange={(tags) => updateNoteMeta(meta.id, { tags })} id="note-tags" /></div>
+        enterKeyHint="next" />
+      <div style={{ margin: '8px 0 12px' }}><TagInput value={doc.tags ?? meta.tags} onChange={(tags) => change({ ...latest.current, tags })} id="note-tags" /></div>
       {showProps
         ? <div style={{ marginBottom: 16 }}><PropertiesEditor value={doc.properties} onChange={(properties) => change({ ...latest.current, properties })} /></div>
         : <button type="button" className="btn btn-sm btn-ghost" style={{ marginBottom: 12 }} onClick={() => setShowProps(true)}>+ Eigenschaften</button>}
 
       {mode === 'edit'
-        ? <MarkdownEditor ref={editorRef} value={doc.body} onChange={(body) => change({ ...latest.current, body })} candidates={candidates} resolve={targets.resolve} selfId={initial.id} folderId={meta.folderId} autoFocus={!!initial.title && !initial.body} />
+        ? <MarkdownEditor ref={editorRef} value={doc.body} onChange={(body) => change({ ...latest.current, body })} candidates={candidates} resolve={targets.resolve} selfId={initial.id} folderId={meta.folderId} />
         : <MarkdownView body={doc.body} folderId={meta.folderId} selfId={initial.id} onToggleTask={(i) => change({ ...latest.current, body: toggleTaskCheckbox(latest.current.body, i) })} />}
 
       <div className="grid-2" style={{ marginTop: 40 }}>
@@ -326,11 +360,12 @@ function Editor({ initial }: { initial: Note }) {
       <RevisionsDialog open={historyOpen} noteId={meta.id} onClose={() => setHistoryOpen(false)} locale={s.locale} onRestore={async (revId) => {
         if (dirty.current) await save();
         const res = await restoreRevision(meta.id, revId, baseRev.current);
-        if (res.ok) { baseRev.current = res.rev; const n = await db.notes.get(meta.id); if (n) setDoc({ title: n.title, body: n.body, properties: n.properties ?? {} }); toast('Version wiederhergestellt'); }
+        if (res.ok) { const n = await db.notes.get(meta.id); if (n) adopt(n); toast('Version wiederhergestellt'); }
         else toast('Wiederherstellen nicht möglich – die Notiz wurde zwischenzeitlich geändert.', { kind: 'error' });
         setHistoryOpen(false);
       }} />
-    </div>
+      </div>
+    </Dialog>
   );
 }
 

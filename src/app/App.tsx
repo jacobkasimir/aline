@@ -1,11 +1,10 @@
-import { lazy, Component, type ReactNode } from 'react';
-import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom';
+import { lazy, Component, Suspense, useEffect, useRef, type ReactNode } from 'react';
+import { BrowserRouter, matchPath, Navigate, Route, Routes, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { AppProvider, useSettings } from './context';
 import { Shell } from './Shell';
 import { ToastProvider } from '../ui/Toast';
 import { ConfirmProvider } from '../ui/Dialog';
 import { Onboarding } from '../features/onboarding/Onboarding';
-import { Suspense, useEffect } from 'react';
 import { startSyncEngine } from '../sync/engine';
 import { AuthProvider } from '../cloud/auth';
 import { urlHasAuthCallback } from '../cloud/client';
@@ -18,7 +17,7 @@ const RemindersPage = lazy(() => import('../features/reminders/RemindersPage'));
 const HabitsPage = lazy(() => import('../features/habits/HabitsPage'));
 const HabitDetailPage = lazy(() => import('../features/habits/HabitDetailPage'));
 const NotesPage = lazy(() => import('../features/notes/NotesPage'));
-const NoteEditorPage = lazy(() => import('../features/notes/NoteEditorPage'));
+const NoteDialog = lazy(() => import('../features/notes/NoteDialog'));
 const FinancePage = lazy(() => import('../features/finance/FinancePage'));
 const InsightsPage = lazy(() => import('../features/insights/InsightsPage'));
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage'));
@@ -67,8 +66,34 @@ function Gate() {
     );
   }
   if (!settings.onboardingDone) return <Onboarding />;
+  return <Pages />;
+}
+
+/** Position in the session history, as counted by React Router. */
+const historyIndex = (): number => (window.history.state as { idx?: number } | null)?.idx ?? 0;
+
+/**
+ * All pages. `/notes/:id` is not a page of its own: the note opens as a dialog over the page it was
+ * opened from (or over the notes list when the address is opened directly), so every link to a
+ * note, the search and the browser's back button work without knowing about the dialog.
+ */
+function Pages() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const noteId = matchPath('/notes/:id', location.pathname)?.params.id;
+  const page = useRef<{ location: Location; index: number } | null>(null);
+  if (!noteId) page.current = { location, index: historyIndex() };
+
+  const closeNote = () => {
+    const steps = page.current ? historyIndex() - page.current.index : 0;
+    // Step back over the note(s), so "back" does not reopen what was just closed.
+    if (steps > 0) navigate(-steps);
+    else navigate(page.current?.location ?? '/notes', { replace: true });
+  };
+
   return (
-    <Routes>
+    <>
+    <Routes location={page.current?.location ?? '/notes'}>
       <Route element={<Shell />}>
         <Route index element={<TodayPage />} />
         <Route path="tasks" element={<TasksPage />} />
@@ -76,7 +101,6 @@ function Gate() {
         <Route path="habits" element={<HabitsPage />} />
         <Route path="habits/:id" element={<HabitDetailPage />} />
         <Route path="notes" element={<NotesPage />} />
-        <Route path="notes/:id" element={<NoteEditorPage />} />
         <Route path="finance/*" element={<FinancePage />} />
         <Route path="insights" element={<InsightsPage />} />
         <Route path="settings/*" element={<SettingsPage />} />
@@ -84,6 +108,8 @@ function Gate() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
+    {noteId && <Suspense fallback={null}><NoteDialog key={noteId} id={noteId} onClose={closeNote} /></Suspense>}
+    </>
   );
 }
 

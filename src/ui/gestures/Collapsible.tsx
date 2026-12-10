@@ -19,11 +19,12 @@ function readCollapsed(key: string): boolean | undefined {
   }
 }
 
-function writeCollapsed(key: string, collapsed: boolean): void {
+/** Stores only what differs from the default, so the stored map stays small. */
+function writeCollapsed(key: string, collapsed: boolean, collapsedByDefault: boolean): void {
   try {
     const all = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Record<string, boolean>;
-    if (collapsed) all[key] = true;
-    else delete all[key];
+    if (collapsed === collapsedByDefault) delete all[key];
+    else all[key] = collapsed;
     localStorage.setItem(STORE, JSON.stringify(all));
   } catch {
     /* per-viewer convenience only */
@@ -58,7 +59,7 @@ export function Collapsible({ storageKey, title, count, children, defaultOpen = 
 
   const toggle = () => {
     const next = !open;
-    if (storageKey) writeCollapsed(storageKey, !next);
+    if (storageKey) writeCollapsed(storageKey, !next, !defaultOpen);
     window.clearTimeout(timer.current);
     if (prefersReducedMotion()) {
       setPhase(next ? 'open' : 'closed');

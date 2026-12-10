@@ -55,7 +55,7 @@ function readCompact(): boolean {
 }
 
 /** Routes where the floating capture button would cover content or make no sense. */
-const NO_FAB = /^\/(notes\/[^/]+|settings|more)(\/|$)/;
+const NO_FAB = /^\/(settings|more)(\/|$)/;
 
 /** Shortcut hint for a nav destination, e.g. "G H". */
 const goHint = (path: string) => {

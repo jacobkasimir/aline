@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Archive, CalendarCheck2, Plus } from 'lucide-react';
 import { db } from '../../db/db';
 import { NONE } from '../../ui/empty';
-import type { Habit, HabitGroup, HabitLog } from '../../db/types';
+import type { Habit, HabitLog } from '../../db/types';
 import { useSettings, useToday } from '../../app/context';
 import { EmptyState, PageHeader } from '../../ui/Basics';
 import { t } from '../../i18n/de';
@@ -13,35 +13,9 @@ import { HabitCard } from './HabitCard';
 import { HabitEditor } from './HabitEditor';
 import { DayEditor } from './DayEditor';
 import { GroupTree } from './GroupTree';
-import { childrenOf, groupPath } from './groups';
+import { descendantGroupIds, groupedHabits, groupPath } from './groups';
 import { Collapsible } from '../../ui/gestures';
 import { Hint } from '../../ui/Hint';
-
-export function descendantGroupIds(groups: HabitGroup[], id: string): Set<string> {
-  const out = new Set([id]);
-  let added = true;
-  while (added) {
-    added = false;
-    for (const g of groups) if (g.parentId && out.has(g.parentId) && !out.has(g.id)) { out.add(g.id); added = true; }
-  }
-  return out;
-}
-
-/** Orders habits by group tree (depth-first) then by habit order. */
-export function groupedHabits(habits: Habit[], groups: HabitGroup[]): { group: HabitGroup | null; path: string; habits: Habit[] }[] {
-  const out: { group: HabitGroup | null; path: string; habits: Habit[] }[] = [];
-  const walk = (parent: string | null) => {
-    for (const g of childrenOf(groups, parent)) {
-      const hs = habits.filter((h) => h.groupId === g.id).sort((a, b) => a.order - b.order);
-      if (hs.length) out.push({ group: g, path: groupPath(groups, g.id).map((x) => x.name).join(' › '), habits: hs });
-      walk(g.id);
-    }
-  };
-  const loose = habits.filter((h) => !h.groupId || !groups.some((g) => g.id === h.groupId)).sort((a, b) => a.order - b.order);
-  if (loose.length) out.push({ group: null, path: 'Ohne Gruppe', habits: loose });
-  walk(null);
-  return out;
-}
 
 export default function HabitsPage() {
   const s = useSettings();
